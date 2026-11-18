@@ -119,8 +119,8 @@ const CheckoutSuccess = () => {
                     : 'Your subscription is active. Welcome aboard!'}
               </p>
               <Button asChild className="bg-gradient-primary hover:opacity-90 w-full">
-                <Link to={purchaseType === 'call' ? '/support/paid-calls' : '/dashboard'}>
-                  {purchaseType === 'call' ? 'View my bookings' : 'Go to dashboard'}
+                <Link to={purchaseType === 'call' ? '/support/paid-calls' : purchaseType === 'course' ? '/onboarding' : '/dashboard'}>
+                  {purchaseType === 'call' ? 'View my bookings' : purchaseType === 'course' ? 'Continue student onboarding' : 'Go to dashboard'}
                 </Link>
               </Button>
             </>

@@ -5,7 +5,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import Index from "./pages/Index";
 import Dashboard from "./pages/Dashboard";
-import Onboarding from "./pages/Onboarding";
+import OnboardingAgreements from "./pages/OnboardingAgreements";
+import OnboardingConsole from "./pages/OnboardingConsole";
+import AdminOnboarding from "./pages/admin/AdminOnboarding";
 import CourseDetail from "./pages/CourseDetail";
 import LessonPlayer from "./pages/LessonPlayer";
 import Programs from "./pages/Programs";
@@ -59,10 +61,10 @@ const AppRoutes = () => (
       } 
     />
     <Route 
-      path="/onboarding" 
+      path="/onboarding/agreements" 
       element={
         <ProtectedRoute>
-          <Onboarding />
+          <OnboardingAgreements />
         </ProtectedRoute>
       } 
     />
@@ -88,6 +90,8 @@ const AppRoutes = () => (
     <Route path="/admin/subscriptions" element={<AdminRoute><AdminSubscriptions /></AdminRoute>} />
     <Route path="/admin/notices" element={<AdminRoute><AdminNotices /></AdminRoute>} />
     <Route path="/admin/support" element={<AdminRoute><AdminSupport /></AdminRoute>} />
+    <Route path="/onboarding" element={<ProtectedRoute><OnboardingConsole /></ProtectedRoute>} />
+    <Route path="/admin/onboarding" element={<AdminRoute><AdminOnboarding /></AdminRoute>} />
     <Route path="/admin/vapi" element={<AdminRoute><AdminVapi /></AdminRoute>} />
     {/* Protected support routes */}
     <Route 

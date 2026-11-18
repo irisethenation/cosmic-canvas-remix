@@ -10,7 +10,7 @@ import { useToast } from '@/hooks/use-toast';
 import LavaLampBackground from '@/components/LavaLampBackground';
 import { Shield, FileText, Users, ChevronRight, Check } from 'lucide-react';
 
-const Onboarding = () => {
+const OnboardingAgreements = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { pendingAgreements, loading, acceptAllAgreements } = useAgreements();
@@ -83,7 +83,7 @@ const Onboarding = () => {
       description: "Your agreements have been saved. Enjoy your learning journey!"
     });
     
-    navigate('/dashboard');
+    navigate("/onboarding");
   };
 
   if (loading) {
@@ -96,7 +96,7 @@ const Onboarding = () => {
   }
 
   if (pendingAgreements.length === 0) {
-    navigate('/dashboard');
+    navigate("/onboarding");
     return null;
   }
 
@@ -235,4 +235,4 @@ const Onboarding = () => {
   );
 };
 
-export default Onboarding;
+export default OnboardingAgreements;

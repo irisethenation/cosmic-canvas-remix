@@ -26,8 +26,8 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
   }
 
   // If user hasn't accepted all agreements and isn't already on onboarding page
-  if (!hasAcceptedAll && pendingAgreements.length > 0 && location.pathname !== '/onboarding') {
-    return <Navigate to="/onboarding" replace />;
+  if (!hasAcceptedAll && pendingAgreements.length > 0 && !location.pathname.startsWith('/onboarding')) {
+    return <Navigate to="/onboarding/agreements" replace />;
   }
 
   return <>{children}</>;

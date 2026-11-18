@@ -27,6 +27,7 @@ const navItems = [
   { href: '/admin/subscriptions', label: 'Subscriptions', icon: CreditCard },
   { href: '/admin/notices', label: 'Notices', icon: FileText },
   { href: '/admin/support', label: 'Support', icon: MessageSquare },
+  { href: '/admin/onboarding', label: 'Onboarding', icon: Users },
   { href: '/admin/vapi', label: 'Voice Calls', icon: Phone },
 ];
 

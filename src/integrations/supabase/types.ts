@@ -274,6 +274,42 @@ export type Database = {
         }
         Relationships: []
       }
+      discount_codes: {
+        Row: {
+          active: boolean
+          code: string
+          created_at: string
+          expires_at: string | null
+          id: string
+          max_redemptions: number | null
+          paddle_discount_code: string | null
+          percent: number
+          redemptions: number
+        }
+        Insert: {
+          active?: boolean
+          code: string
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          max_redemptions?: number | null
+          paddle_discount_code?: string | null
+          percent: number
+          redemptions?: number
+        }
+        Update: {
+          active?: boolean
+          code?: string
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          max_redemptions?: number | null
+          paddle_discount_code?: string | null
+          percent?: number
+          redemptions?: number
+        }
+        Relationships: []
+      }
       lesson_progress: {
         Row: {
           completed: boolean
@@ -465,6 +501,158 @@ export type Database = {
           is_published?: boolean
           publish_at?: string | null
           title?: string
+        }
+        Relationships: []
+      }
+      onboarding_acknowledgments: {
+        Row: {
+          document_id: string
+          document_version: number
+          id: string
+          signed_at: string
+          signer_name: string
+          user_id: string
+        }
+        Insert: {
+          document_id: string
+          document_version: number
+          id?: string
+          signed_at?: string
+          signer_name: string
+          user_id: string
+        }
+        Update: {
+          document_id?: string
+          document_version?: number
+          id?: string
+          signed_at?: string
+          signer_name?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "onboarding_acknowledgments_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "onboarding_documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      onboarding_audit: {
+        Row: {
+          action: string
+          actor_id: string | null
+          created_at: string
+          detail: string | null
+          id: string
+          user_id: string | null
+        }
+        Insert: {
+          action: string
+          actor_id?: string | null
+          created_at?: string
+          detail?: string | null
+          id?: string
+          user_id?: string | null
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          created_at?: string
+          detail?: string | null
+          id?: string
+          user_id?: string | null
+        }
+        Relationships: []
+      }
+      onboarding_documents: {
+        Row: {
+          content: string
+          id: string
+          is_placeholder: boolean
+          key: string
+          title: string
+          updated_at: string
+          version: number
+        }
+        Insert: {
+          content: string
+          id?: string
+          is_placeholder?: boolean
+          key: string
+          title: string
+          updated_at?: string
+          version?: number
+        }
+        Update: {
+          content?: string
+          id?: string
+          is_placeholder?: boolean
+          key?: string
+          title?: string
+          updated_at?: string
+          version?: number
+        }
+        Relationships: []
+      }
+      onboarding_records: {
+        Row: {
+          access_status: string
+          application_status: string
+          created_at: string
+          discount_code: string | null
+          id: string
+          mailbox_address: string | null
+          mailbox_error: string | null
+          mailbox_status: string
+          staff_notes: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          access_status?: string
+          application_status?: string
+          created_at?: string
+          discount_code?: string | null
+          id?: string
+          mailbox_address?: string | null
+          mailbox_error?: string | null
+          mailbox_status?: string
+          staff_notes?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          access_status?: string
+          application_status?: string
+          created_at?: string
+          discount_code?: string | null
+          id?: string
+          mailbox_address?: string | null
+          mailbox_error?: string | null
+          mailbox_status?: string
+          staff_notes?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      onboarding_settings: {
+        Row: {
+          key: string
+          updated_at: string
+          value: string | null
+        }
+        Insert: {
+          key: string
+          updated_at?: string
+          value?: string | null
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          value?: string | null
         }
         Relationships: []
       }
@@ -1014,6 +1202,32 @@ export type Database = {
         }
         Returns: string
       }
+      acknowledge_onboarding_document: {
+        Args: { _document_id: string; _signer_name: string }
+        Returns: undefined
+      }
+      admin_list_onboarding: {
+        Args: never
+        Returns: {
+          access_status: string
+          application_status: string
+          discount_code: string
+          email: string
+          id: string
+          mailbox_address: string
+          mailbox_error: string
+          mailbox_status: string
+          paid: boolean
+          signed_count: number
+          staff_notes: string
+          updated_at: string
+          user_id: string
+        }[]
+      }
+      admin_update_onboarding: {
+        Args: { _field: string; _record_id: string; _value: string }
+        Returns: undefined
+      }
       check_my_admin_status: { Args: never; Returns: boolean }
       check_my_role: {
         Args: { _role: Database["public"]["Enums"]["app_role"] }
@@ -1025,6 +1239,28 @@ export type Database = {
         Args: { _env: string; _user_id: string }
         Returns: number
       }
+      ensure_my_onboarding: {
+        Args: never
+        Returns: {
+          access_status: string
+          application_status: string
+          created_at: string
+          discount_code: string | null
+          id: string
+          mailbox_address: string | null
+          mailbox_error: string | null
+          mailbox_status: string
+          staff_notes: string | null
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "onboarding_records"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       has_active_subscription: { Args: { _user_id: string }; Returns: boolean }
       has_role: {
         Args: {
@@ -1035,10 +1271,19 @@ export type Database = {
       }
       hash_ip_address: { Args: { ip: string }; Returns: string }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
+      onboarding_log: {
+        Args: { _action: string; _detail: string; _user: string }
+        Returns: undefined
+      }
+      request_student_mailbox: {
+        Args: { _domain: string; _local_part: string }
+        Returns: string
+      }
       subscription_tier_for: {
         Args: { _env: string; _user_id: string }
         Returns: number
       }
+      validate_discount_code: { Args: { _code: string }; Returns: number }
     }
     Enums: {
       app_role:
