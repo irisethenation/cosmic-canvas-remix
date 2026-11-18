@@ -20,3 +20,11 @@
 - [x] Payment provider enabled (Paddle) — test + live environments
 - [x] Products created: course £149 one-time, 3 subscription tiers, 4 paid-call products
 - [x] Business logic confirmed: instant unlock, cancel = access until period end, prorated plan changes, 14-day refund
+
+## Student Onboarding Console (from handoff, Nov 18)
+- [ ] /onboarding (student) and /admin/onboarding (staff) protected routes, reusing existing sign-in and branding
+- [ ] Link console from the enrollment journey
+- [ ] Discount codes, server-side checkout (Paddle sandbox first), separately tracked payment/mailbox/acknowledgment/access states
+- [ ] Mailbox requests via Mailcow on Hostinger (beneficialtitleowner.com / .co.uk only), test mailboxes first — blocked: Mailcow API URL + key
+- [ ] Versioned NDA/policy acknowledgments, audit log, staff notes, follow-up queue
+- [ ] Paid-call booking pages — blocked: four calendar links
