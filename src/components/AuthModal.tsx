@@ -11,9 +11,12 @@ interface AuthModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultMode?: "login" | "signup";
+  /** Optional heading and explanation shown instead of the default wording. */
+  title?: string;
+  description?: string;
 }
 
-const AuthModal = ({ open, onOpenChange, defaultMode = "login" }: AuthModalProps) => {
+const AuthModal = ({ open, onOpenChange, defaultMode = "login", title, description }: AuthModalProps) => {
   const [isLogin, setIsLogin] = useState(defaultMode === "login");
   const [isResetPassword, setIsResetPassword] = useState(false);
   const [email, setEmail] = useState("");
@@ -91,7 +94,8 @@ const AuthModal = ({ open, onOpenChange, defaultMode = "login" }: AuthModalProps
           email,
           password,
           options: {
-            emailRedirectTo: window.location.origin,
+            // Bring the student back to where they were heading once they confirm.
+            emailRedirectTo: `${window.location.origin}${sessionStorage.getItem("auth_next") ?? ""}`,
             data: {
               full_name: fullName,
               enrollment_date: new Date().toISOString(),
@@ -174,13 +178,12 @@ const AuthModal = ({ open, onOpenChange, defaultMode = "login" }: AuthModalProps
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-2xl">
-            {isLogin ? "Welcome Back" : "Start Your Journey"}
+            {title ?? (isLogin ? "Welcome Back" : "Start Your Journey")}
           </DialogTitle>
           <DialogDescription>
-            {isLogin 
+            {description ?? (isLogin 
               ? "Sign in to continue your learning journey" 
-              : "Join the Agnotology & Epistemic Sovereignty Programme™"
-            }
+              : "Join the Agnotology & Epistemic Sovereignty Programme™")}
           </DialogDescription>
         </DialogHeader>
         

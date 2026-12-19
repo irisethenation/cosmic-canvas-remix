@@ -11,7 +11,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { mailboxPasswordProblems } from '@/lib/onboarding';
+import { isMailboxServiceConnected, provisionMailbox } from '@/lib/mailboxService';
 
 type Row = { id: string; email: string | null; application_status: string; mailbox_status: string; mailbox_address: string | null; mailbox_error: string | null; access_status: string; discount_code: string | null; staff_notes: string | null; paid: boolean; signed_count: number; updated_at: string };
 type Doc = { id: string; key: string; title: string; version: number; content: string; is_placeholder: boolean };
@@ -33,6 +36,10 @@ export default function AdminOnboarding() {
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [notesFor, setNotesFor] = useState<Row | null>(null);
   const [notes, setNotes] = useState('');
+  const [mailConnected, setMailConnected] = useState<boolean | null>(null);
+  const [retryFor, setRetryFor] = useState<Row | null>(null);
+  const [tempPassword, setTempPassword] = useState('');
+  const [retrying, setRetrying] = useState(false);
   const [newCode, setNewCode] = useState({ code: '', percent: '10', expires_at: '', max_redemptions: '' });
 
   const load = useCallback(async () => {
@@ -51,6 +58,29 @@ export default function AdminOnboarding() {
     setSettings(Object.fromEntries((s.data ?? []).map(x => [x.key, x.value ?? ''])));
   }, [toast]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { isMailboxServiceConnected().then(setMailConnected); }, []);
+
+  const tempProblems = mailboxPasswordProblems(tempPassword, retryFor?.mailbox_address?.split('@')[0] ?? '');
+  const retryProvisioning = async () => {
+    if (!retryFor) return;
+    setRetrying(true);
+    try {
+      const result = await provisionMailbox({ action: 'retry', record_id: retryFor.id, password: tempPassword });
+      toast({
+        title: result.status === 'Active' ? 'Mailbox is active' : result.taken ? 'Address already exists on the mail server' : 'Mailbox not created yet',
+        description: result.status === 'Active'
+          ? 'Give the student the temporary password. They must change it at first sign-in.'
+          : result.taken ? 'Ask the student to choose another address.'
+          : mailConnected ? 'The mail server did not complete the request. See the note on the student row.' : 'The mail server connection is not set up yet (see Settings).',
+        variant: result.status === 'Active' ? 'default' : 'destructive',
+      });
+    } catch (err) {
+      toast({ title: 'Retry failed', description: (err as Error).message, variant: 'destructive' });
+    } finally {
+      setTempPassword(''); setRetrying(false); setRetryFor(null);
+      load();
+    }
+  };
 
   const update = async (id: string, field: string, value: string) => {
     const { error } = await supabase.rpc('admin_update_onboarding', { _record_id: id, _field: field, _value: value });
@@ -97,7 +127,7 @@ export default function AdminOnboarding() {
       <div className="space-y-6">
         <div>
           <h1 className="text-3xl font-bold">Student onboarding</h1>
-          <p className="text-muted-foreground">Payment → mailbox → NDA & policies → access. Test mode uses Paddle sandbox and test mailboxes.</p>
+          <p className="text-muted-foreground">Payment → mailbox → NDA & policies → access. Access is granted automatically once all three are complete; changing access by hand here always takes priority.</p>
         </div>
         <Tabs defaultValue="records">
           <TabsList>
@@ -120,7 +150,7 @@ export default function AdminOnboarding() {
                         <TableCell><div className="font-medium">{r.email}</div>{r.discount_code && <div className="text-xs text-muted-foreground">Code {r.discount_code}</div>}</TableCell>
                         <TableCell><Badge variant={r.paid ? 'default' : 'secondary'}>{r.paid ? 'Paid' : 'Unpaid'}</Badge></TableCell>
                         <TableCell><StatusSelect row={r} field="application_status" /></TableCell>
-                        <TableCell className="space-y-1"><div className="text-xs">{r.mailbox_address ?? '—'}</div><StatusSelect row={r} field="mailbox_status" />{r.mailbox_error && <div className="text-xs text-destructive">{r.mailbox_error}</div>}</TableCell>
+                        <TableCell className="space-y-1"><div className="text-xs">{r.mailbox_address ?? '—'}</div><StatusSelect row={r} field="mailbox_status" />{r.mailbox_error && <div className="text-xs text-destructive max-w-56">{r.mailbox_error}</div>}{r.mailbox_address && ['Requested', 'Failed', 'Provisioning'].includes(r.mailbox_status) && <Button size="sm" variant="outline" className="h-7" onClick={() => { setRetryFor(r); setTempPassword(''); }}>Retry provisioning</Button>}</TableCell>
                         <TableCell>{r.signed_count}/{docs.length}</TableCell>
                         <TableCell><StatusSelect row={r} field="access_status" /></TableCell>
                         <TableCell><Button size="sm" variant="ghost" onClick={() => { setNotesFor(r); setNotes(r.staff_notes ?? ''); }}>Notes</Button></TableCell>
@@ -169,7 +199,18 @@ export default function AdminOnboarding() {
           </TabsContent>
 
           <TabsContent value="settings">
-            <Card><CardHeader><CardTitle>Access links</CardTitle><CardDescription>Mailboxes are created on Hostinger / Mailcow. Automatic creation is off until the Mailcow server address and key are added; until then set mailbox status by hand.</CardDescription></CardHeader>
+            <Card className="mb-4"><CardHeader><CardTitle className="flex items-center gap-2">Automatic mailbox creation <Badge variant={mailConnected ? 'default' : 'destructive'}>{mailConnected === null ? 'Checking…' : mailConnected ? 'Connected' : 'Not connected'}</Badge></CardTitle>
+              <CardDescription>Mailboxes are created on the Mailcow server at Hostinger for beneficialtitleowner.com and beneficialtitleowner.co.uk.</CardDescription></CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {mailConnected === false && <p className="text-destructive">No mail server key exists yet, so no mailbox can be created automatically. Requested addresses stay reserved and are never shown as Active.</p>}
+                <p>Add these two project secrets (never paste them into this page or anywhere in these settings):</p>
+                <ul className="list-disc pl-5 space-y-1 font-mono text-xs">
+                  <li>MAILCOW_API_URL = https://mail.beneficialtitleowner.com</li>
+                  <li>MAILCOW_API_KEY = the read/write API key from Mailcow admin</li>
+                </ul>
+                <p className="text-muted-foreground">Once both exist, students create their own mailbox and password during onboarding. For students who reserved an address earlier, use “Retry provisioning” on their row.</p>
+              </CardContent></Card>
+            <Card><CardHeader><CardTitle>Access links</CardTitle><CardDescription>Links students see once their steps are complete. Only these four values can be saved here.</CardDescription></CardHeader>
               <CardContent className="space-y-3">
                 {[['webmail_provider', 'Webmail provider'], ['webmail_url', 'Webmail launch link'], ['course_url', 'Course link'], ['vault_url', 'Student vault link']].map(([k, label]) => (
                   <div key={k} className="flex flex-col sm:flex-row gap-2 sm:items-center">
@@ -191,6 +232,19 @@ export default function AdminOnboarding() {
           </TabsContent>
         </Tabs>
       </div>
+
+      <Dialog open={!!retryFor} onOpenChange={o => !o && setRetryFor(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Retry provisioning — {retryFor?.mailbox_address}</DialogTitle>
+            <DialogDescription>Set a temporary password to pass to the student. They will be asked to change it at first sign-in. It is sent to the mail server only and never stored. If the mailbox was already created for this student, it is simply marked Active.</DialogDescription></DialogHeader>
+          <div className="space-y-1">
+            <Label htmlFor="temp-password">Temporary password</Label>
+            <Input id="temp-password" type="password" autoComplete="new-password" value={tempPassword} onChange={e => setTempPassword(e.target.value)} />
+            {tempPassword.length > 0 && tempProblems.length > 0 && <p className="text-xs text-destructive">Still needed: {tempProblems.join(', ').toLowerCase()}.</p>}
+          </div>
+          <Button disabled={retrying || tempProblems.length > 0} onClick={retryProvisioning}>{retrying ? 'Working…' : 'Retry provisioning'}</Button>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!notesFor} onOpenChange={o => !o && setNotesFor(null)}>
         <DialogContent>

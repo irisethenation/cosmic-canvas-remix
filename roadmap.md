@@ -25,6 +25,10 @@
 - [x] /onboarding (student) and /admin/onboarding (staff) protected routes, reusing existing sign-in and branding
 - [x] Link console from the enrollment journey; irise.academy enrollment routes to /onboarding, console links back to https://irise.academy
 - [x] Discount codes, server-side checkout (Paddle sandbox first), separately tracked payment/mailbox/acknowledgment/access states
-- [ ] Mailbox requests via Mailcow on Hostinger (beneficialtitleowner.com / .co.uk only), requests + manual status done; automatic creation blocked: Mailcow API URL + key
+- [x] Dec 19: sign-up prompt on /onboarding, settings locked to admins, webmail link set, automatic access grant, reserved mailbox names, mailbox creation service (provision-student-mailbox) with student-chosen password and admin Retry provisioning, homepage welcome explainer
+- [ ] Automatic mailbox creation is inert until Patrick adds secrets MAILCOW_API_URL and MAILCOW_API_KEY; untested against the real mail server
+- [ ] NDA and student policy approved wording (placeholders block signing and therefore automatic access)
+- [ ] Transactional emails (mailbox ready, access granted) — needs an email sending domain
+- [ ] Signed-in walkthrough of /onboarding and Admin → Onboarding (no test account created on the live backend)
 - [x] Versioned NDA/policy acknowledgments, audit log, staff notes, follow-up queue (wording placeholders until pasted)
 - [ ] Paid-call booking pages — blocked: four calendar links

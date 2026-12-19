@@ -612,6 +612,7 @@ export type Database = {
       }
       onboarding_records: {
         Row: {
+          access_set_by_staff: boolean
           access_status: string
           application_status: string
           created_at: string
@@ -626,6 +627,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          access_set_by_staff?: boolean
           access_status?: string
           application_status?: string
           created_at?: string
@@ -639,6 +641,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          access_set_by_staff?: boolean
           access_status?: string
           application_status?: string
           created_at?: string
@@ -1277,6 +1280,7 @@ export type Database = {
       ensure_my_onboarding: {
         Args: Record<PropertyKey, never>
         Returns: {
+          access_set_by_staff: boolean
           access_status: string
           application_status: string
           created_at: string
@@ -1296,6 +1300,13 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      get_onboarding_links: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          key: string
+          value: string
+        }[]
+      }
       has_active_subscription: { Args: { _user_id: string }; Returns: boolean }
       has_role: {
         Args: {
@@ -1306,10 +1317,12 @@ export type Database = {
       }
       hash_ip_address: { Args: { ip: string }; Returns: string }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
+      is_reserved_mailbox_name: { Args: { _local: string }; Returns: boolean }
       onboarding_log: {
         Args: { _action: string; _detail: string; _user: string }
         Returns: undefined
       }
+      onboarding_try_grant: { Args: { _user: string }; Returns: undefined }
       request_student_mailbox: {
         Args: { _domain: string; _local_part: string }
         Returns: string

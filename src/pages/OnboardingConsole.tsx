@@ -5,13 +5,13 @@ import { useAuth } from '@/hooks/useAuth';
 import { useAgreements } from '@/hooks/useAgreements';
 import { usePaddleCheckout } from '@/hooks/usePaddleCheckout';
 import { COURSE_PRICE_ID, COURSE_PRICE_LABEL, hasCoursePurchase } from '@/lib/catalog';
-import { MAILBOX_DOMAINS, IRISE_HOME_URL, isValidMailboxLocalPart, isFullyOnboarded } from '@/lib/onboarding';
+import { IRISE_HOME_URL, isFullyOnboarded } from '@/lib/onboarding';
+import { MailboxStep } from '@/components/onboarding/MailboxStep';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { PaymentTestModeBanner } from '@/components/PaymentTestModeBanner';
 import { CheckCircle2, Circle, ExternalLink, Mail, BookOpen, FolderLock, FileSignature, CreditCard, ShieldCheck } from 'lucide-react';
@@ -38,8 +38,6 @@ export default function OnboardingConsole() {
   const [settings, setSettings] = useState<Record<string, string | null>>({});
   const [code, setCode] = useState('');
   const [discountPct, setDiscountPct] = useState<number | null>(null);
-  const [local, setLocal] = useState('');
-  const [domain, setDomain] = useState<string>(MAILBOX_DOMAINS[0]);
   const [signer, setSigner] = useState('');
   const [agreeChecked, setAgreeChecked] = useState<Record<string, boolean>>({});
 
@@ -52,7 +50,7 @@ export default function OnboardingConsole() {
       hasCoursePurchase(user.id, COURSE_ID),
       supabase.from('onboarding_documents').select('*').order('key'),
       supabase.from('onboarding_acknowledgments').select('document_id, document_version').eq('user_id', user.id),
-      supabase.from('onboarding_settings').select('key, value'),
+      supabase.rpc('get_onboarding_links'),
     ]);
     setPaid(isPaid);
     const docList = (d.data ?? []) as Doc[];
@@ -87,14 +85,6 @@ export default function OnboardingConsole() {
     discountCode: rec.discount_code ?? undefined,
     successUrl: `${window.location.origin}/checkout/success?type=course&courseId=${COURSE_ID}&next=onboarding`,
   });
-
-  const requestMailbox = async () => {
-    if (!isValidMailboxLocalPart(local)) return toast({ title: 'Check the address', description: 'Use letters, numbers, dots, dashes or underscores.', variant: 'destructive' });
-    const { error } = await supabase.rpc('request_student_mailbox', { _local_part: local, _domain: domain });
-    if (error) return toast({ title: 'Mailbox not requested', description: error.message, variant: 'destructive' });
-    toast({ title: 'Mailbox requested', description: 'We will let you know once it is ready.' });
-    load();
-  };
 
   const sign = async (doc: Doc) => {
     const { error } = await supabase.rpc('acknowledge_onboarding_document', { _document_id: doc.id, _signer_name: signer });
@@ -160,23 +150,7 @@ export default function OnboardingConsole() {
           )}
         </Card>
 
-        <Card>
-          <CardHeader><CardTitle className="flex items-center gap-2"><Mail className="h-5 w-5" />Student mailbox <Badge variant={mailboxActive ? 'default' : 'secondary'}>{rec.mailbox_status}</Badge></CardTitle>
-            <CardDescription>{rec.mailbox_address ? rec.mailbox_address : 'Choose your student email address. It becomes your sign-in for the course and vault.'}</CardDescription></CardHeader>
-          {(rec.mailbox_status === 'Not requested' || rec.mailbox_status === 'Failed') && (
-            <CardContent className="space-y-3">
-              {rec.mailbox_status === 'Failed' && <p className="text-sm text-destructive">Your last request could not be completed{rec.mailbox_error ? `: ${rec.mailbox_error}` : ''}. Please try another address.</p>}
-              <div className="flex flex-col sm:flex-row gap-2 items-stretch">
-                <Input placeholder="firstname.lastname" value={local} onChange={e => setLocal(e.target.value.trim())} />
-                <Select value={domain} onValueChange={setDomain}>
-                  <SelectTrigger className="sm:w-64"><SelectValue /></SelectTrigger>
-                  <SelectContent>{MAILBOX_DOMAINS.map(d => <SelectItem key={d} value={d}>@{d}</SelectItem>)}</SelectContent>
-                </Select>
-                <Button onClick={requestMailbox} disabled={!local}>Request</Button>
-              </div>
-            </CardContent>
-          )}
-        </Card>
+        <MailboxStep paid={paid} status={rec.mailbox_status} address={rec.mailbox_address} error={rec.mailbox_error} onChanged={load} />
 
         <Card>
           <CardHeader><CardTitle className="flex items-center gap-2"><FileSignature className="h-5 w-5" />NDA & student policies <Badge variant={docsSigned ? 'default' : 'secondary'}>{docsSigned ? 'Signed' : 'Pending'}</Badge></CardTitle>
@@ -202,7 +176,7 @@ export default function OnboardingConsole() {
 
         <Card className={complete ? 'border-primary' : ''}>
           <CardHeader><CardTitle>Your student access <Badge variant={accessGranted ? 'default' : 'secondary'}>{rec.access_status}</Badge></CardTitle>
-            <CardDescription>{complete ? 'Welcome — everything is ready.' : 'These open once every step above is complete and our team confirms your access.'}</CardDescription></CardHeader>
+            <CardDescription>{complete ? 'Welcome — everything is ready.' : 'These open automatically once every step above is complete.'}</CardDescription></CardHeader>
           <CardContent className="grid sm:grid-cols-3 gap-3">
             <AccessLink enabled={paid && accessGranted} href={settings.course_url ?? 'https://course.irise.academy'} icon={<BookOpen className="h-4 w-4" />} label="Course & recordings" />
             <AccessLink enabled={accessGranted} href={settings.vault_url ?? 'https://files.irise.academy'} icon={<FolderLock className="h-4 w-4" />} label="Student vault" />

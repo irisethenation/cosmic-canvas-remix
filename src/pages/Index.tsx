@@ -7,6 +7,7 @@ import ProgramDetailsSection from "@/components/ProgramDetailsSection";
 import Footer from "@/components/Footer";
 import LavaLampBackground from "@/components/LavaLampBackground";
 import TelegramChatWidget from "@/components/TelegramChatWidget";
+import WelcomeExplainer from "@/components/WelcomeExplainer";
 
 const Index = () => {
   return (
@@ -22,6 +23,7 @@ const Index = () => {
         <Footer />
       </div>
       <TelegramChatWidget />
+      <WelcomeExplainer />
     </div>
   );
 };

@@ -90,7 +90,17 @@ const AppRoutes = () => (
     <Route path="/admin/subscriptions" element={<AdminRoute><AdminSubscriptions /></AdminRoute>} />
     <Route path="/admin/notices" element={<AdminRoute><AdminNotices /></AdminRoute>} />
     <Route path="/admin/support" element={<AdminRoute><AdminSupport /></AdminRoute>} />
-    <Route path="/onboarding" element={<ProtectedRoute><OnboardingConsole /></ProtectedRoute>} />
+    <Route
+      path="/onboarding"
+      element={
+        <ProtectedRoute authPrompt={{
+          title: "Create your student account to continue onboarding",
+          description: "Sign up or sign in and you will come straight back here to pay, choose your student email and unlock your course.",
+        }}>
+          <OnboardingConsole />
+        </ProtectedRoute>
+      }
+    />
     <Route path="/admin/onboarding" element={<AdminRoute><AdminOnboarding /></AdminRoute>} />
     <Route path="/admin/vapi" element={<AdminRoute><AdminVapi /></AdminRoute>} />
     {/* Protected support routes */}

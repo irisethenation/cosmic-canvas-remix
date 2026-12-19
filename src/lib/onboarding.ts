@@ -17,3 +17,33 @@ export interface OnboardingProgress {
 export function isFullyOnboarded(p: OnboardingProgress): boolean {
   return p.paid && p.mailboxActive && p.documentsSigned && p.accessGranted;
 }
+
+// Names students may not take as a mailbox. Keep in sync with
+// public.is_reserved_mailbox_name in the database, which is the authority.
+const RESERVED_MAILBOX_NAMES = new Set([
+  'admin', 'administrator', 'root', 'sysadmin', 'system', 'postmaster', 'hostmaster', 'webmaster',
+  'abuse', 'security', 'noc', 'support', 'help', 'helpdesk', 'service', 'billing', 'accounts', 'account',
+  'payments', 'invoice', 'invoices', 'finance', 'info', 'sales', 'contact', 'enquiries', 'hello', 'office',
+  'team', 'staff', 'mail', 'email', 'mailerdaemon', 'noreply', 'donotreply', 'bounce', 'legal', 'compliance',
+  'privacy', 'dpo', 'press', 'media', 'marketing', 'newsletter', 'hr', 'jobs', 'careers', 'ceo', 'director',
+  'owner', 'test', 'www', 'ftp', 'smtp', 'imap', 'pop', 'api', 'dev', 'null', 'irise', 'academy',
+  'iriseacademy', 'beneficialtitleowner', 'morpheus', 'trinity', 'moderator', 'official',
+]);
+
+/** Dots, dashes and underscores are ignored, so "ad.min" is as reserved as "admin". */
+export function isReservedMailboxName(local: string): boolean {
+  return RESERVED_MAILBOX_NAMES.has(local.toLowerCase().replace(/[._-]/g, ''));
+}
+
+export const MAILBOX_PASSWORD_MIN = 12;
+
+/** Returns the unmet rules for a mailbox password; an empty list means it is strong enough. */
+export function mailboxPasswordProblems(password: string, localPart = ''): string[] {
+  const problems: string[] = [];
+  if (password.length < MAILBOX_PASSWORD_MIN) problems.push(`At least ${MAILBOX_PASSWORD_MIN} characters`);
+  if (!/[a-z]/.test(password)) problems.push('A lowercase letter');
+  if (!/[A-Z]/.test(password)) problems.push('An uppercase letter');
+  if (!/[0-9]/.test(password)) problems.push('A number');
+  if (localPart.length >= 3 && password.toLowerCase().includes(localPart.toLowerCase())) problems.push('Must not contain your mailbox name');
+  return problems;
+}
