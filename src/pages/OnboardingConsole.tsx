@@ -16,7 +16,6 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
-import { PaymentTestModeBanner } from '@/components/PaymentTestModeBanner';
 import { CheckCircle2, ExternalLink, Mail, BookOpen, FolderLock, FileSignature, CreditCard, ShieldCheck, Loader2 } from 'lucide-react';
 
 const COURSE_ID = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890';
@@ -56,7 +55,6 @@ export default function OnboardingConsole() {
     const { data: r, error } = await supabase.rpc('ensure_my_onboarding');
     if (error) { toast({ title: 'Could not load onboarding', description: error.message, variant: 'destructive' }); return; }
     const record = r as unknown as Rec;
-    setRec(record);
     if (!seededImmediate.current) { seededImmediate.current = true; if (record.immediate_access_requested) setImmediate(true); }
     const [isPaid, d, a, s] = await Promise.all([
       hasCoursePurchase(user.id, COURSE_ID),
@@ -64,6 +62,7 @@ export default function OnboardingConsole() {
       supabase.from('onboarding_acknowledgments').select('document_id, document_version').eq('user_id', user.id),
       supabase.rpc('get_onboarding_links'),
     ]);
+    setRec(record);
     setPaid(isPaid);
     const docList = (d.data ?? []) as Doc[];
     setDocs(docList);
@@ -162,7 +161,6 @@ export default function OnboardingConsole() {
 
   return (
     <div className="min-h-screen bg-background">
-      <PaymentTestModeBanner />
       <header className="border-b bg-card">
         <div className="container mx-auto flex items-center justify-between py-4 px-4">
           <a href={IRISE_HOME_URL} className="font-serif text-xl font-semibold">iRise Academy</a>

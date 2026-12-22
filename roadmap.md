@@ -26,7 +26,8 @@
 - [x] Link console from the enrollment journey; irise.academy enrollment routes to /onboarding, console links back to https://irise.academy
 - [x] Discount codes, server-side checkout (Paddle sandbox first), separately tracked payment/mailbox/acknowledgment/access states
 - [x] Dec 19: sign-up prompt on /onboarding, settings locked to admins, webmail link set, automatic access grant, reserved mailbox names, mailbox creation service (provision-student-mailbox) with student-chosen password and admin Retry provisioning, homepage welcome explainer
-- [ ] Automatic mailbox creation is inert until Patrick adds secrets MAILCOW_API_URL and MAILCOW_API_KEY; untested against the real mail server
+- [x] Dec 22 (sandbox/test mode): signed BTO mailbox proxy client (no Mailcow key in project), sandbox test-domain guard, environment-scoped purchase check, server-side email confirmation gate, `?immediate=true` hand-off, 5-step numbered progress list with webhook-only payment polling, Case support tile + `cases_url` setting, transactional email templates & once-per-event triggers, unit tests
+- [ ] Automatic mailbox creation is inert until Patrick adds secrets `BTO_PROV_URL`, `BTO_PROV_HMAC_SECRET`, `MAILBOX_SANDBOX_TEST_DOMAIN`, and `MAILBOX_SANDBOX_ALLOWED_DOMAINS`; untested against the real proxy
 - [ ] NDA and student policy approved wording (placeholders block signing and therefore automatic access)
 - [ ] Transactional emails (mailbox ready, access granted) — needs an email sending domain
 - [ ] Signed-in walkthrough of /onboarding and Admin → Onboarding (no test account created on the live backend)
