@@ -1,29 +1,33 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
-import { createClient } from 'npm:@supabase/supabase-js@2';
 import { z } from 'npm:zod@3';
 import { getAuthenticatedUser, getServiceClient } from '../_shared/auth.ts';
+import { notifyAccessIfGranted, sendOnboardingEmail } from '../_shared/onboarding-email.ts';
+import {
+  ADDRESS_TAKEN_MESSAGE, BRAND_DOMAINS, NOT_CONNECTED_NOTE, PROXY_TIMEOUT_MS,
+  buildSignedRequest, onboardingGate, provisionViaProxy, proxyConfig, resolveMailboxDomain, setMailboxPassword,
+  type AppEnv, type ProvisionOutcome, type ProxyAnswer, type ProxyCall,
+} from '../_shared/mailbox-provisioning.ts';
 
-// Creates a student's mailbox on the Mailcow server.
+// Creates a student's mailbox through our private, signed provisioning proxy.
 //
-// - Reads MAILCOW_API_URL and MAILCOW_API_KEY from project secrets only. While
-//   either is missing the address stays reserved ("Requested") and nothing is
-//   ever reported as Active.
-// - The mailbox password arrives in the request body over HTTPS, is passed
-//   straight to Mailcow and is never written to the database or to logs.
-// - Safe to retry: a row is claimed before Mailcow is called, and a mailbox
-//   that already carries this record's tag is recognised as ours.
-
-const DOMAINS = ['beneficialtitleowner.com', 'beneficialtitleowner.co.uk'] as const;
-const QUOTA_MB = 1024;
-const NOT_CONNECTED_NOTE =
-  'Waiting for mail server connection: add MAILCOW_API_URL and MAILCOW_API_KEY to project secrets, then use Retry provisioning.';
+// - The mail server's own key never lives in this project. This function only
+//   knows BTO_PROV_URL and BTO_PROV_HMAC_SECRET (project secrets). While either
+//   is missing the address stays reserved ("Requested") and is never Active.
+// - Sandbox purchases can only create a mailbox on MAILBOX_SANDBOX_TEST_DOMAIN,
+//   never on a live brand domain.
+// - The mailbox password arrives over HTTPS, goes straight to the proxy and is
+//   never written to the database or to logs. Request bodies, signatures and
+//   the secret are never logged either.
+// - Safe to retry: the record is claimed first, and the create call always
+//   carries the same Idempotency-Key for the same onboarding record.
 
 const Body = z.object({
-  action: z.enum(['provision', 'retry']).default('provision'),
+  action: z.enum(['provision', 'retry', 'set_password']).default('provision'),
+  environment: z.enum(['sandbox', 'live']),
   local_part: z.string().trim().toLowerCase().min(1).max(40).optional(),
-  domain: z.enum(DOMAINS).optional(),
+  domain: z.string().trim().toLowerCase().max(100).optional(),
   record_id: z.string().uuid().optional(),
-  password: z.string().min(12).max(128),
+  password: z.string().min(12).max(128).optional(),
 });
 
 const json = (body: unknown, status = 200) =>
@@ -39,11 +43,34 @@ function passwordProblem(password: string, localPart: string): string | null {
   return null;
 }
 
-function mailcowConfig() {
-  const url = Deno.env.get('MAILCOW_API_URL')?.trim().replace(/\/+$/, '');
-  const key = Deno.env.get('MAILCOW_API_KEY')?.trim();
-  return url && key ? { url, key } : null;
+const sandboxDomain = () => resolveMailboxDomain({
+  environment: 'sandbox',
+  testDomain: Deno.env.get('MAILBOX_SANDBOX_TEST_DOMAIN'),
+  allowedDomains: Deno.env.get('MAILBOX_SANDBOX_ALLOWED_DOMAINS'),
+});
+
+function proxyCaller(cfg: { baseUrl: string; secret: string }): ProxyCall {
+  return async (method, path, payload, idempotencyKey): Promise<ProxyAnswer> => {
+    try {
+      const { body, headers } = await buildSignedRequest(cfg.secret, { method, path, payload, idempotencyKey });
+      const res = await fetch(`${cfg.baseUrl}${path}`, {
+        method, headers, body: method === 'GET' ? undefined : body, signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && typeof data === 'object') return { ok: true, data };
+      const raw = data?.error?.code ?? data?.error ?? data?.code;
+      return { ok: false, code: typeof raw === 'string' ? raw : `http_${res.status}` };
+    } catch (e) {
+      const name = e instanceof Error ? e.name : '';
+      return { ok: false, code: name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'unreachable' };
+    }
+  };
 }
+
+const isStaff = async (db: ReturnType<typeof getServiceClient>, userId: string) => {
+  const { data } = await db.from('user_roles').select('role').eq('user_id', userId).in('role', ['ADMIN', 'SUPER_ADMIN']);
+  return !!data?.length;
+};
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -52,27 +79,45 @@ Deno.serve(async (req) => {
     const user = await getAuthenticatedUser(req);
     if (!user) return json({ error: 'Unauthorized' }, 401);
 
-    const mailcow = mailcowConfig();
-    // Lets the pages show whether automatic creation is switched on. No secret is exposed.
-    if (req.method === 'GET') return json({ configured: !!mailcow });
+    const proxy = proxyConfig(Deno.env.get('BTO_PROV_URL'), Deno.env.get('BTO_PROV_HMAC_SECRET'));
+    const db = getServiceClient();
+
+    // Status for the pages. No secret is exposed.
+    if (req.method === 'GET') {
+      const test = sandboxDomain();
+      const status: Record<string, unknown> = {
+        configured: !!proxy,
+        sandbox: { ready: test.ok, domain: test.ok ? test.domain : null },
+        liveDomains: BRAND_DOMAINS,
+      };
+      // Staff can ask the mail service whether it is reachable.
+      if (new URL(req.url).searchParams.get('health') === '1') {
+        if (!(await isStaff(db, user.id))) return json({ error: 'Not allowed' }, 403);
+        if (proxy) {
+          const health = await proxyCaller(proxy)('GET', '/v1/health');
+          status.health = health.ok
+            ? { ok: health.data?.ok === true, domains: Array.isArray(health.data?.domains) ? health.data.domains : [] }
+            : { ok: false, code: health.code };
+        }
+      }
+      return json(status);
+    }
     if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ error: 'Check the details and try again.', fields: parsed.error.flatten().fieldErrors }, 400);
     const { action, local_part, domain, record_id, password } = parsed.data;
+    const environment: AppEnv = parsed.data.environment;
 
-    const db = getServiceClient();
     const audit = (userId: string, what: string, detail: string | null, actor: string | null) =>
       db.from('onboarding_audit').insert({ user_id: userId, actor_id: actor, action: what, detail });
 
     // Work out whose record this is.
-    let isStaffRetry = false;
+    const isStaffRetry = action === 'retry';
     let recordQuery = db.from('onboarding_records').select('id, user_id, mailbox_status, mailbox_address, mailbox_error');
-    if (action === 'retry') {
-      const { data: roles } = await db.from('user_roles').select('role').eq('user_id', user.id).in('role', ['ADMIN', 'SUPER_ADMIN']);
-      if (!roles?.length) return json({ error: 'Not allowed' }, 403);
+    if (isStaffRetry) {
+      if (!(await isStaff(db, user.id))) return json({ error: 'Not allowed' }, 403);
       if (!record_id) return json({ error: 'Missing student record.' }, 400);
-      isStaffRetry = true;
       recordQuery = recordQuery.eq('id', record_id);
     } else {
       recordQuery = recordQuery.eq('user_id', user.id);
@@ -80,103 +125,120 @@ Deno.serve(async (req) => {
     let { data: rec } = await recordQuery.maybeSingle();
     if (!rec) return json({ error: 'Start onboarding first.' }, 400);
 
-    const { data: purchase } = await db.from('course_purchases').select('id').eq('user_id', rec.user_id).eq('status', 'paid').limit(1).maybeSingle();
-    if (!purchase) return json({ error: 'Complete the course payment first.' }, 403);
+    // Confirmed email and a paid purchase in THIS environment. A sandbox
+    // purchase never counts on the live site, and the other way round.
+    const { data: student } = isStaffRetry ? await db.auth.admin.getUserById(rec.user_id) : { data: { user } };
+    const { data: purchases } = await db.from('course_purchases').select('status, environment').eq('user_id', rec.user_id).eq('environment', environment);
+    const refused = onboardingGate(student?.user, { paidIn: { purchases, environment } });
+    if (refused) return json({ error: refused.error, code: refused.code }, refused.status);
+    const actor = isStaffRetry ? user.id : null;
 
-    // A student with no reservation (or a failed one) reserves the address first.
-    // The database function enforces format, reserved names and uniqueness.
-    if (!isStaffRetry && (rec.mailbox_status === 'Not requested' || rec.mailbox_status === 'Failed')) {
-      if (!local_part || !domain) return json({ error: 'Choose a mailbox address.' }, 400);
-      const weak = passwordProblem(password, local_part);
-      if (weak) return json({ error: weak }, 400);
-      const asUser = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
-        global: { headers: { Authorization: req.headers.get('Authorization')! } },
-      });
-      const { error: reserveError } = await asUser.rpc('request_student_mailbox', { _local_part: local_part, _domain: domain });
+    if (rec.mailbox_status === 'Active') return json({ status: 'Active', address: rec.mailbox_address, message: 'This mailbox is already active.' });
+
+    // Which domain may be used here.
+    const wantedDomain = environment === 'live' ? (domain ?? rec.mailbox_address?.split('@')[1] ?? null) : null;
+    const allowed = resolveMailboxDomain({
+      environment, requestedDomain: wantedDomain,
+      testDomain: Deno.env.get('MAILBOX_SANDBOX_TEST_DOMAIN'), allowedDomains: Deno.env.get('MAILBOX_SANDBOX_ALLOWED_DOMAINS'),
+    });
+    if (!allowed.ok) {
+      if (environment === 'sandbox' && rec.mailbox_error !== allowed.reason) {
+        await db.from('onboarding_records').update({ mailbox_error: allowed.reason, updated_at: new Date().toISOString() }).eq('id', rec.id);
+        await audit(rec.user_id, 'Mailbox not created', 'Test mailbox domain is not set up', actor);
+      }
+      return json({ error: environment === 'sandbox' ? 'The test mailbox domain is not set up yet. Please try again later.' : 'Choose a mailbox address.', code: 'domain_not_allowed' }, 400);
+    }
+
+    // Reserve (or re-reserve) the address when there is none yet, the last one
+    // failed, or an untouched reservation sits on a domain this environment may not use.
+    const currentDomain = rec.mailbox_address?.split('@')[1];
+    const mustReserve = rec.mailbox_status === 'Not requested' || (rec.mailbox_status === 'Failed' && !isStaffRetry)
+      || (rec.mailbox_status === 'Requested' && currentDomain !== allowed.domain);
+    if (mustReserve) {
+      const name = local_part ?? (rec.mailbox_status === 'Requested' ? rec.mailbox_address?.split('@')[0] : undefined);
+      if (!name) return json({ error: 'Choose a mailbox address.' }, 400);
+      if (password) {
+        const weak = passwordProblem(password, name);
+        if (weak) return json({ error: weak }, 400);
+      }
+      const { error: reserveError } = await db.rpc('reserve_student_mailbox', { _user: rec.user_id, _local_part: name, _domain: allowed.domain });
       if (reserveError) return json({ error: reserveError.message }, 400);
-      rec = { ...rec, mailbox_status: 'Requested', mailbox_address: `${local_part}@${domain}`, mailbox_error: null };
+      rec = { ...rec, mailbox_status: 'Requested', mailbox_address: `${name}@${allowed.domain}`, mailbox_error: null };
     }
 
     const address = rec.mailbox_address;
     if (!address) return json({ error: 'No mailbox address has been chosen yet.' }, 400);
     const [localPart, mailDomain] = address.split('@');
-    if (!(DOMAINS as readonly string[]).includes(mailDomain)) return json({ error: 'That domain is not allowed.' }, 400);
-    const weak = passwordProblem(password, localPart);
-    if (weak) return json({ error: weak }, 400);
+    // Final guard: never touch a domain this environment may not use.
+    if (mailDomain !== allowed.domain) return json({ error: 'That domain is not allowed here.', code: 'domain_not_allowed' }, 400);
 
-    if (rec.mailbox_status === 'Active') return json({ status: 'Active', address, message: 'This mailbox is already active.' });
-
-    // Not connected yet: keep the reservation, leave a note for staff, never claim Active.
-    if (!mailcow) {
-      if (rec.mailbox_error !== NOT_CONNECTED_NOTE) {
-        await db.from('onboarding_records').update({ mailbox_error: NOT_CONNECTED_NOTE, updated_at: new Date().toISOString() }).eq('id', rec.id);
-        await audit(rec.user_id, 'Mailbox reserved, not created', 'Mail server connection is not set up yet', isStaffRetry ? user.id : null);
-      }
-      return json({ status: 'Requested', reserved: true, address, message: 'Your address is reserved and is being set up.' });
+    if (!isStaffRetry && !password) return json({ error: 'Choose a mailbox password.' }, 400);
+    if (password) {
+      const weak = passwordProblem(password, localPart);
+      if (weak) return json({ error: weak }, 400);
+    }
+    if (action === 'set_password' && rec.mailbox_status !== 'Awaiting password') {
+      return json({ error: 'This mailbox is not waiting for a password.' }, 400);
     }
 
-    // Claim the record so two requests can never create the same mailbox twice.
+    // Not connected yet: keep the reservation, leave a note for staff, never claim Active.
+    if (!proxy) {
+      if (rec.mailbox_error !== NOT_CONNECTED_NOTE) {
+        await db.from('onboarding_records').update({ mailbox_error: NOT_CONNECTED_NOTE, updated_at: new Date().toISOString() }).eq('id', rec.id);
+        await audit(rec.user_id, 'Mailbox reserved, not created', 'Mail service connection is not set up yet', actor);
+      }
+      return json({ status: rec.mailbox_status, reserved: true, address, message: 'Your address is reserved and is being set up.' });
+    }
+
+    // Claim the record so two requests can never work on the same mailbox at once.
+    const from = rec.mailbox_status as string;
+    const claimableStates = isStaffRetry ? ['Requested', 'Failed', 'Awaiting password']
+      : action === 'set_password' ? ['Awaiting password'] : ['Requested'];
     const staleBefore = new Date(Date.now() - 2 * 60 * 1000).toISOString();
-    const claimable = isStaffRetry ? 'mailbox_status.in.(Requested,Failed)' : 'mailbox_status.eq.Requested';
     const { data: claimed } = await db.from('onboarding_records')
       .update({ mailbox_status: 'Provisioning', updated_at: new Date().toISOString() })
       .eq('id', rec.id)
-      .or(`${claimable},and(mailbox_status.eq.Provisioning,updated_at.lt.${staleBefore})`)
+      .or(`mailbox_status.in.(${claimableStates.map(s => `"${s}"`).join(',')}),and(mailbox_status.eq.Provisioning,updated_at.lt.${staleBefore})`)
       .select('id');
     if (!claimed?.length) return json({ status: 'Provisioning', address, message: 'This mailbox is already being set up.' });
 
-    const settle = async (status: 'Active' | 'Requested' | 'Failed', error: string | null, log: string) => {
-      await db.from('onboarding_records').update({ mailbox_status: status, mailbox_error: error, updated_at: new Date().toISOString() }).eq('id', rec!.id);
-      await audit(rec!.user_id, log, error ? `${address}: ${error}` : address, isStaffRetry ? user.id : null);
-    };
-    const headers = { 'X-API-Key': mailcow.key, 'Content-Type': 'application/json' };
-    const tag = `irise-${rec.id}`;
-
+    const call = proxyCaller(proxy);
+    let outcome: ProvisionOutcome;
     try {
-      // 1. Is the exact address already on the mail server?
-      const lookup = await fetch(`${mailcow.url}/api/v1/get/mailbox/${encodeURIComponent(address)}`, { headers });
-      if (!lookup.ok) throw new Error(`Mail server answered ${lookup.status} when checking the address`);
-      const existing = await lookup.json().catch(() => null);
-      if (existing && !Array.isArray(existing) && existing.username) {
-        if (Array.isArray(existing.tags) && existing.tags.includes(tag)) {
-          // Created by an earlier attempt for this same student.
-          await settle('Active', null, 'Mailbox confirmed active');
-          return json({ status: 'Active', address, message: 'Your mailbox is ready.' });
-        }
-        await settle('Failed', 'That address already exists on the mail server', 'Mailbox address taken');
-        return json({ status: 'Failed', taken: true, address, message: 'That address is already in use. Please choose another.' });
+      if (from === 'Awaiting password') {
+        // The mailbox exists already; only its password is missing.
+        outcome = await setMailboxPassword(call, address, password);
+      } else {
+        const displayName = String(student?.user?.user_metadata?.full_name ?? '').trim().slice(0, 80) || localPart;
+        outcome = await provisionViaProxy(call, { recordId: rec.id, localPart, domain: mailDomain, displayName, password });
       }
-
-      // 2. Create it.
-      const create = await fetch(`${mailcow.url}/api/v1/add/mailbox`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          local_part: localPart, domain: mailDomain, name: localPart,
-          quota: String(QUOTA_MB), password, password2: password,
-          active: '1', force_pw_update: isStaffRetry ? '1' : '0',
-          tls_enforce_in: '1', tls_enforce_out: '1', tags: [tag],
-        }),
-      });
-      const result = await create.json().catch(() => null);
-      const items: { type?: string; msg?: unknown }[] = Array.isArray(result) ? result : result ? [result] : [];
-      const ok = create.ok && items.length > 0 && items.every(i => i.type === 'success');
-      if (ok) {
-        await settle('Active', null, 'Mailbox created');
-        return json({ status: 'Active', address, message: 'Your mailbox is ready.' });
-      }
-      // Never echo the password back, whatever the server said.
-      const reason = (JSON.stringify(items.map(i => i.msg)) || `status ${create.status}`).split(password).join('***').slice(0, 200);
-      if (/object_exists|is_alias|already/i.test(reason)) {
-        await settle('Failed', 'That address already exists on the mail server', 'Mailbox address taken');
-        return json({ status: 'Failed', taken: true, address, message: 'That address is already in use. Please choose another.' });
-      }
-      throw new Error(`Mail server refused the request: ${reason}`);
-    } catch (e) {
-      const reason = (e instanceof Error ? e.message : 'Mail server could not be reached').split(password).join('***').slice(0, 240);
-      await settle('Requested', reason, 'Mailbox creation did not finish');
-      return json({ status: 'Requested', reserved: true, address, message: 'Your address is reserved and is being set up.' });
+    } catch (_e) {
+      outcome = { status: from === 'Awaiting password' ? 'Awaiting password' : 'Requested', note: 'The mail service request did not finish.' };
     }
+
+    await db.from('onboarding_records')
+      .update({ mailbox_status: outcome.status, mailbox_error: outcome.note, updated_at: new Date().toISOString() })
+      .eq('id', rec.id);
+    const logLine = outcome.status === 'Active' ? 'Mailbox active'
+      : outcome.status === 'Awaiting password' ? 'Mailbox created, awaiting password'
+      : outcome.taken ? 'Mailbox address taken' : 'Mailbox creation did not finish';
+    await audit(rec.user_id, logLine, outcome.note ? `${address}: ${outcome.note}` : address, actor);
+
+    if (outcome.status === 'Active') {
+      await sendOnboardingEmail(db, { userId: rec.user_id, kind: 'mailbox_ready', eventRef: address, data: { mailbox: address } });
+      await notifyAccessIfGranted(db, rec.user_id);
+      return json({ status: 'Active', address, message: 'Your mailbox is ready.' });
+    }
+    if (outcome.taken) return json({ status: 'Failed', taken: true, address, message: ADDRESS_TAKEN_MESSAGE });
+    if (outcome.status === 'Awaiting password') {
+      return json({
+        status: 'Awaiting password', address,
+        message: outcome.weakPassword ? 'The mail service needs a stronger password. Please choose another.'
+          : isStaffRetry && !password ? 'Mailbox created. The student now sets its password on their onboarding page.'
+          : 'Your mailbox exists but its password is not set yet. Please set it again.',
+      });
+    }
+    return json({ status: 'Requested', reserved: true, address, message: 'Your address is reserved and is being set up.' });
   } catch (_e) {
     // Deliberately no request details here: the body holds a password.
     console.error('provision-student-mailbox: unexpected error');

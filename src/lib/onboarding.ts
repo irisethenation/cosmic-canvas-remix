@@ -47,3 +47,40 @@ export function mailboxPasswordProblems(password: string, localPart = ''): strin
   if (localPart.length >= 3 && password.toLowerCase().includes(localPart.toLowerCase())) problems.push('Must not contain your mailbox name');
   return problems;
 }
+
+export interface OnboardingStep { label: string; status: string; done: boolean; busy?: boolean }
+
+/** The five numbered steps shown on /onboarding, each with its live status. */
+export function onboardingSteps(s: {
+  emailConfirmed: boolean;
+  agreementsAccepted: boolean;
+  documentsTotal: number;
+  documentsSignable: number;
+  documentsSigned: number;
+  paid: boolean;
+  confirmingPayment: boolean;
+  mailboxStatus: string;
+  accessGranted: boolean;
+}): OnboardingStep[] {
+  const allDocsSigned = s.documentsTotal > 0 && s.documentsSignable === s.documentsTotal && s.documentsSigned === s.documentsTotal;
+  const docsDone = s.agreementsAccepted && allDocsSigned;
+  const docsStatus = docsDone ? 'Signed'
+    : !s.agreementsAccepted ? 'Site agreements to accept'
+    : s.documentsSignable < s.documentsTotal ? 'Waiting for approved wording'
+    : `${s.documentsSigned} of ${s.documentsTotal} signed`;
+  const mailboxStatus: Record<string, string> = {
+    'Not requested': s.paid ? 'Choose your address' : 'After payment',
+    Requested: 'Address reserved, being set up',
+    Provisioning: 'Being created',
+    'Awaiting password': 'Created, set your password',
+    Active: 'Active',
+    Failed: 'Choose another address',
+  };
+  return [
+    { label: 'Account and email confirmed', status: s.emailConfirmed ? 'Confirmed' : 'Email not confirmed', done: s.emailConfirmed },
+    { label: 'Documents signed', status: docsStatus, done: docsDone },
+    { label: 'Contribution paid (£149, Paddle)', status: s.paid ? 'Paid' : s.confirmingPayment ? 'Confirming your payment…' : 'Not paid yet', done: s.paid, busy: s.confirmingPayment && !s.paid },
+    { label: 'Mailbox active', status: mailboxStatus[s.mailboxStatus] ?? s.mailboxStatus, done: s.mailboxStatus === 'Active' },
+    { label: 'Course and vault access granted', status: s.accessGranted ? 'Granted' : 'Locked until the steps above are complete', done: s.accessGranted },
+  ];
+}

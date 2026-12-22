@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { verifyWebhook, EventName, type PaddleEnv } from '../_shared/paddle.ts';
+import { notifyAccessIfGranted, sendOnboardingEmail } from '../_shared/onboarding-email.ts';
 
 // Human-readable price/product IDs -> business effects.
 const TIER_PRICE_TO_TIER: Record<string, number> = {
@@ -210,7 +211,7 @@ async function handleTransactionCompleted(data: any, env: PaddleEnv) {
     }
 
     // Idempotent on retry: one row per user + course + environment.
-    const { error } = await supabase.from('course_purchases').upsert(
+    const { data: inserted, error } = await supabase.from('course_purchases').upsert(
       {
         user_id: userId,
         course_id: courseId,
@@ -220,8 +221,14 @@ async function handleTransactionCompleted(data: any, env: PaddleEnv) {
         status: 'paid',
       },
       { onConflict: 'user_id,course_id,environment', ignoreDuplicates: true }
-    );
+    ).select('id');
     if (error) throw new Error(`course_purchases insert failed: ${error.message}`);
+
+    // Onboarding emails, once per verified payment. These never fail the webhook.
+    if (inserted?.length) {
+      await sendOnboardingEmail(supabase, { userId, kind: 'payment_received', eventRef: id });
+      await notifyAccessIfGranted(supabase, userId);
+    }
     return;
   }
 

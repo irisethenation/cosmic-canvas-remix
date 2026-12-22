@@ -4,6 +4,7 @@ import LavaLampBackground from '@/components/LavaLampBackground';
 import { BillingCard } from '@/components/dashboard/BillingCard';
 import { ProgressSummary } from '@/components/dashboard/ProgressSummary';
 import { DashboardCourseGrid } from '@/components/dashboard/DashboardCourseGrid';
+import { LearningResources } from '@/components/dashboard/LearningResources';
 import { LogOut, User, Settings } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -70,6 +71,7 @@ const Dashboard = () => {
         </div>
 
         <DashboardCourseGrid />
+        <LearningResources />
       </main>
     </div>
   );

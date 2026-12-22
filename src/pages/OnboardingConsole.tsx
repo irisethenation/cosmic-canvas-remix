@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useAgreements } from '@/hooks/useAgreements';
 import { usePaddleCheckout } from '@/hooks/usePaddleCheckout';
 import { COURSE_PRICE_ID, COURSE_PRICE_LABEL, hasCoursePurchase } from '@/lib/catalog';
-import { IRISE_HOME_URL, isFullyOnboarded } from '@/lib/onboarding';
+import { getPaddleEnvironment } from '@/lib/paddle';
+import { IRISE_HOME_URL, isFullyOnboarded, onboardingSteps } from '@/lib/onboarding';
+import { functionErrorMessage } from '@/lib/mailboxService';
 import { MailboxStep } from '@/components/onboarding/MailboxStep';
+import { ConfirmEmailGate } from '@/components/onboarding/ConfirmEmailGate';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,23 +17,24 @@ import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { PaymentTestModeBanner } from '@/components/PaymentTestModeBanner';
-import { CheckCircle2, Circle, ExternalLink, Mail, BookOpen, FolderLock, FileSignature, CreditCard, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Mail, BookOpen, FolderLock, FileSignature, CreditCard, ShieldCheck, Loader2 } from 'lucide-react';
 
 const COURSE_ID = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890';
+const POLL_MS = 3000;
+const MAX_POLLS = 40;
 
-type Rec = { id: string; application_status: string; mailbox_status: string; mailbox_address: string | null; mailbox_error: string | null; access_status: string; discount_code: string | null };
+type Rec = { id: string; application_status: string; mailbox_status: string; mailbox_address: string | null; mailbox_error: string | null; access_status: string; discount_code: string | null; immediate_access_requested: boolean };
 type Doc = { id: string; key: string; title: string; version: number; content: string; is_placeholder: boolean };
 
 const errText = (e: unknown) => (e as { message?: string })?.message ?? 'Something went wrong';
-
-const StepIcon = ({ done }: { done: boolean }) =>
-  done ? <CheckCircle2 className="h-5 w-5 text-primary" /> : <Circle className="h-5 w-5 text-muted-foreground" />;
 
 export default function OnboardingConsole() {
   const { user } = useAuth();
   const { hasAcceptedAll } = useAgreements();
   const { toast } = useToast();
   const { openCheckout, loading: checkoutLoading } = usePaddleCheckout();
+  const [params, setParams] = useSearchParams();
+  const emailConfirmed = !!user?.email_confirmed_at;
   const [rec, setRec] = useState<Rec | null>(null);
   const [paid, setPaid] = useState(false);
   const [docs, setDocs] = useState<Doc[]>([]);
@@ -40,12 +44,20 @@ export default function OnboardingConsole() {
   const [discountPct, setDiscountPct] = useState<number | null>(null);
   const [signer, setSigner] = useState('');
   const [agreeChecked, setAgreeChecked] = useState<Record<string, boolean>>({});
+  // Pre-ticked when irise.academy hands the student over with ?immediate=true.
+  // Nothing is stored until the student submits the payment step.
+  const [immediate, setImmediate] = useState(params.get('immediate') === 'true');
+  const [opening, setOpening] = useState(false);
+  const [polls, setPolls] = useState(0);
+  const seededImmediate = useRef(false);
 
   const load = useCallback(async () => {
-    if (!user) return;
+    if (!user || !emailConfirmed) return;
     const { data: r, error } = await supabase.rpc('ensure_my_onboarding');
     if (error) { toast({ title: 'Could not load onboarding', description: error.message, variant: 'destructive' }); return; }
-    setRec(r as unknown as Rec);
+    const record = r as unknown as Rec;
+    setRec(record);
+    if (!seededImmediate.current) { seededImmediate.current = true; if (record.immediate_access_requested) setImmediate(true); }
     const [isPaid, d, a, s] = await Promise.all([
       hasCoursePurchase(user.id, COURSE_ID),
       supabase.from('onboarding_documents').select('*').order('key'),
@@ -59,13 +71,34 @@ export default function OnboardingConsole() {
     for (const doc of docList) if ((a.data ?? []).some(x => x.document_id === doc.id && x.document_version === doc.version)) ok.add(doc.id);
     setSigned(ok);
     setSettings(Object.fromEntries((s.data ?? []).map(x => [x.key, x.value])));
-  }, [user, toast]);
+  }, [user, emailConfirmed, toast]);
 
   useEffect(() => { load(); }, [load]);
 
+  // Statuses come from the database, so refresh when the student returns to the tab.
+  useEffect(() => {
+    const onFocus = () => { load(); };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [load]);
+
+  // After checkout the return address proves nothing: wait for the payment record itself.
+  const returnedFromCheckout = params.get('checkout') === 'return';
+  const confirming = returnedFromCheckout && !paid && polls < MAX_POLLS;
+  useEffect(() => {
+    if (!confirming) return;
+    const t = setTimeout(async () => { await load(); setPolls(n => n + 1); }, POLL_MS);
+    return () => clearTimeout(t);
+  }, [confirming, polls, load]);
+  useEffect(() => {
+    if (returnedFromCheckout && paid) setParams(prev => { const next = new URLSearchParams(prev); next.delete('checkout'); return next; }, { replace: true });
+  }, [returnedFromCheckout, paid, setParams]);
+
+  if (user && !emailConfirmed) return <ConfirmEmailGate email={user.email ?? ''} />;
   if (!rec) return <div className="min-h-screen flex items-center justify-center"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" /></div>;
 
-  const docsSigned = docs.length > 0 && docs.every(d => signed.has(d.id));
+  const signable = docs.filter(d => !d.is_placeholder);
+  const docsSigned = docs.length > 0 && docs.every(d => !d.is_placeholder && signed.has(d.id));
   const mailboxActive = rec.mailbox_status === 'Active';
   const accessGranted = rec.access_status === 'Granted';
   const complete = isFullyOnboarded({ paid, mailboxActive, documentsSigned: docsSigned, accessGranted });
@@ -78,28 +111,54 @@ export default function OnboardingConsole() {
     load();
   };
 
-  const pay = () => openCheckout({
-    priceId: COURSE_PRICE_ID,
-    customerEmail: user?.email,
-    customData: { userId: user!.id, courseId: COURSE_ID },
-    discountCode: rec.discount_code ?? undefined,
-    successUrl: `${window.location.origin}/checkout/success?type=course&courseId=${COURSE_ID}&next=onboarding`,
-  });
+  const pay = async () => {
+    setOpening(true);
+    try {
+      // The server checks the confirmed email, stores the immediate-access choice
+      // and only passes back a discount code that is still valid.
+      const { data, error } = await supabase.functions.invoke('onboarding-checkout', {
+        body: { environment: getPaddleEnvironment(), immediate_access: immediate },
+      });
+      if (error) throw new Error(await functionErrorMessage(error, 'Checkout could not be opened. Please try again.'));
+      if (data?.alreadyPaid) { await load(); return; }
+      const back = new URLSearchParams(params);
+      back.set('checkout', 'return');
+      setPolls(0);
+      await openCheckout({
+        priceId: COURSE_PRICE_ID,
+        paddlePriceId: data.paddlePriceId,
+        customerEmail: user?.email,
+        customData: { userId: user!.id, courseId: data.courseId ?? COURSE_ID },
+        discountCode: data.discountCode ?? undefined,
+        successUrl: `${window.location.origin}/onboarding?${back.toString()}`,
+      });
+    } catch (e) {
+      toast({ title: 'Checkout not opened', description: errText(e), variant: 'destructive' });
+    } finally {
+      setOpening(false);
+    }
+  };
 
   const sign = async (doc: Doc) => {
     const { error } = await supabase.rpc('acknowledge_onboarding_document', { _document_id: doc.id, _signer_name: signer });
     if (error) return toast({ title: 'Not signed', description: errText(error), variant: 'destructive' });
     toast({ title: `${doc.title} signed` });
+    // Signing can be the last step: let the server send the access email if so.
+    supabase.functions.invoke('onboarding-notify', { body: {} }).catch(() => undefined);
     load();
   };
 
-  const steps = [
-    { label: 'Site agreements', done: hasAcceptedAll },
-    { label: 'Course payment', done: paid },
-    { label: 'Student mailbox', done: mailboxActive },
-    { label: 'NDA & policies', done: docsSigned },
-    { label: 'Access granted', done: accessGranted },
-  ];
+  const steps = onboardingSteps({
+    emailConfirmed,
+    agreementsAccepted: hasAcceptedAll,
+    documentsTotal: docs.length,
+    documentsSignable: signable.length,
+    documentsSigned: signable.filter(d => signed.has(d.id)).length,
+    paid,
+    confirmingPayment: confirming,
+    mailboxStatus: rec.mailbox_status,
+    accessGranted,
+  });
 
   return (
     <div className="min-h-screen bg-background">
@@ -122,8 +181,23 @@ export default function OnboardingConsole() {
         </div>
 
         <Card>
-          <CardContent className="pt-6 grid grid-cols-2 md:grid-cols-5 gap-3">
-            {steps.map(s => <div key={s.label} className="flex items-center gap-2 text-sm"><StepIcon done={s.done} />{s.label}</div>)}
+          <CardHeader className="pb-2"><CardTitle className="text-lg">Your progress</CardTitle></CardHeader>
+          <CardContent>
+            <ol className="space-y-3" aria-label="Onboarding progress">
+              {steps.map((s, i) => (
+                <li key={s.label} className="flex items-start gap-3">
+                  <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-sm font-semibold ${s.done ? 'bg-primary text-primary-foreground border-primary' : 'text-muted-foreground'}`}>
+                    {s.done ? <CheckCircle2 className="h-4 w-4" aria-hidden /> : i + 1}
+                  </span>
+                  <div className="flex flex-1 flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+                    <span className="font-medium">{i + 1}. {s.label}</span>
+                    <span className={`text-sm flex items-center gap-1.5 ${s.done ? 'text-primary' : 'text-muted-foreground'}`}>
+                      {s.busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}{s.status}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ol>
           </CardContent>
         </Card>
 
@@ -136,27 +210,10 @@ export default function OnboardingConsole() {
         )}
 
         <Card>
-          <CardHeader><CardTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5" />Course payment <Badge variant={paid ? 'default' : 'secondary'}>{paid ? 'Paid' : 'Unpaid'}</Badge></CardTitle>
-            <CardDescription>Agnotology & Epistemic Sovereignty Programme — {COURSE_PRICE_LABEL} one-time.</CardDescription></CardHeader>
-          {!paid && (
-            <CardContent className="space-y-3">
-              <div className="flex flex-col sm:flex-row gap-2">
-                <Input placeholder="Student discount code (optional)" value={code} onChange={e => setCode(e.target.value)} />
-                <Button variant="outline" onClick={validate} disabled={!code.trim()}>Apply code</Button>
-              </div>
-              {(discountPct || rec.discount_code) && <p className="text-sm text-muted-foreground">Code {rec.discount_code} will be applied at checkout{discountPct ? ` (${discountPct}% off)` : ''}.</p>}
-              <Button onClick={pay} disabled={checkoutLoading}>{checkoutLoading ? 'Opening checkout…' : 'Pay and enroll'}</Button>
-            </CardContent>
-          )}
-        </Card>
-
-        <MailboxStep paid={paid} status={rec.mailbox_status} address={rec.mailbox_address} error={rec.mailbox_error} onChanged={load} />
-
-        <Card>
           <CardHeader><CardTitle className="flex items-center gap-2"><FileSignature className="h-5 w-5" />NDA & student policies <Badge variant={docsSigned ? 'default' : 'secondary'}>{docsSigned ? 'Signed' : 'Pending'}</Badge></CardTitle>
             <CardDescription>Your typed name, the document version and the time are recorded when you sign.</CardDescription></CardHeader>
           <CardContent className="space-y-5">
-            <Input placeholder="Type your full legal name to sign" value={signer} onChange={e => setSigner(e.target.value)} />
+            {signable.some(d => !signed.has(d.id)) && <Input placeholder="Type your full legal name to sign" value={signer} onChange={e => setSigner(e.target.value)} />}
             {docs.map(doc => (
               <div key={doc.id} className="border rounded-lg p-4 space-y-3">
                 <div className="flex items-center justify-between"><h3 className="font-semibold">{doc.title} <span className="text-xs text-muted-foreground">v{doc.version}</span></h3>
@@ -173,6 +230,34 @@ export default function OnboardingConsole() {
             ))}
           </CardContent>
         </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5" />Contribution <Badge variant={paid ? 'default' : 'secondary'}>{paid ? 'Paid' : confirming ? 'Confirming' : 'Unpaid'}</Badge></CardTitle>
+            <CardDescription>Agnotology & Epistemic Sovereignty Programme — {COURSE_PRICE_LABEL} one-time, paid securely through Paddle.</CardDescription></CardHeader>
+          {!paid && confirming && (
+            <CardContent>
+              <p className="flex items-center gap-2 text-sm" role="status"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Confirming your payment…</p>
+              <p className="text-sm text-muted-foreground mt-1">This page updates by itself as soon as the payment is confirmed. Please don't pay again.</p>
+            </CardContent>
+          )}
+          {!paid && !confirming && (
+            <CardContent className="space-y-4">
+              {returnedFromCheckout && <p className="text-sm text-muted-foreground" role="status">We have not received confirmation of a payment yet. If you completed the payment, refresh this page in a minute. You will not be charged twice.</p>}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Input placeholder="Student discount code (optional)" aria-label="Student discount code" value={code} onChange={e => setCode(e.target.value)} />
+                <Button variant="outline" onClick={validate} disabled={!code.trim()}>Apply code</Button>
+              </div>
+              {rec.discount_code && <p className="text-sm text-muted-foreground">Code {rec.discount_code} will be applied at checkout{discountPct ? ` (${discountPct}% off)` : ''}.</p>}
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox className="mt-0.5" checked={immediate} onCheckedChange={v => setImmediate(!!v)} />
+                <span>I want immediate access once my payment is confirmed.<span className="block text-xs text-muted-foreground">Your choice is recorded only when you continue to payment.</span></span>
+              </label>
+              <Button onClick={pay} disabled={opening || checkoutLoading}>{opening || checkoutLoading ? 'Opening checkout…' : 'Pay and enroll'}</Button>
+            </CardContent>
+          )}
+        </Card>
+
+        <MailboxStep paid={paid} status={rec.mailbox_status} address={rec.mailbox_address} error={rec.mailbox_error} onChanged={load} />
 
         <Card className={complete ? 'border-primary' : ''}>
           <CardHeader><CardTitle>Your student access <Badge variant={accessGranted ? 'default' : 'secondary'}>{rec.access_status}</Badge></CardTitle>

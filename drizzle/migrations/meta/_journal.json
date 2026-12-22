@@ -43,6 +43,13 @@
       "when": 1797667803313,
       "tag": "0005_onboarding_automation_and_settings_lockdown",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797954674765,
+      "tag": "0006_onboarding_email_gate_proxy_mailbox_notifications",
+      "breakpoints": true
     }
   ]
 }

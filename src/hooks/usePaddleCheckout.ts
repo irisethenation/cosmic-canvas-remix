@@ -3,6 +3,8 @@ import { initializePaddle, getPaddlePriceId } from "@/lib/paddle";
 
 export interface CheckoutOptions {
   priceId: string;
+  /** Already-resolved payment price, when the server has handed it out. */
+  paddlePriceId?: string;
   quantity?: number;
   customerEmail?: string;
   customData?: Record<string, string>;
@@ -19,7 +21,7 @@ export function usePaddleCheckout() {
     setError(null);
     try {
       await initializePaddle();
-      const paddlePriceId = await getPaddlePriceId(options.priceId);
+      const paddlePriceId = options.paddlePriceId ?? await getPaddlePriceId(options.priceId);
 
       window.Paddle.Checkout.open({
         items: [{ priceId: paddlePriceId, quantity: options.quantity ?? 1 }],

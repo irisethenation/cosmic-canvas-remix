@@ -610,6 +610,34 @@ export type Database = {
         }
         Relationships: []
       }
+      onboarding_notifications: {
+        Row: {
+          created_at: string
+          event_ref: string
+          id: string
+          kind: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_ref: string
+          id?: string
+          kind: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          event_ref?: string
+          id?: string
+          kind?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       onboarding_records: {
         Row: {
           access_set_by_staff: boolean
@@ -618,6 +646,8 @@ export type Database = {
           created_at: string
           discount_code: string | null
           id: string
+          immediate_access_confirmed_at: string | null
+          immediate_access_requested: boolean
           mailbox_address: string | null
           mailbox_error: string | null
           mailbox_status: string
@@ -633,6 +663,8 @@ export type Database = {
           created_at?: string
           discount_code?: string | null
           id?: string
+          immediate_access_confirmed_at?: string | null
+          immediate_access_requested?: boolean
           mailbox_address?: string | null
           mailbox_error?: string | null
           mailbox_status?: string
@@ -647,6 +679,8 @@ export type Database = {
           created_at?: string
           discount_code?: string | null
           id?: string
+          immediate_access_confirmed_at?: string | null
+          immediate_access_requested?: boolean
           mailbox_address?: string | null
           mailbox_error?: string | null
           mailbox_status?: string
@@ -1286,6 +1320,8 @@ export type Database = {
           created_at: string
           discount_code: string | null
           id: string
+          immediate_access_confirmed_at: string | null
+          immediate_access_requested: boolean
           mailbox_address: string | null
           mailbox_error: string | null
           mailbox_status: string
@@ -1318,6 +1354,7 @@ export type Database = {
       hash_ip_address: { Args: { ip: string }; Returns: string }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
       is_reserved_mailbox_name: { Args: { _local: string }; Returns: boolean }
+      onboarding_email_confirmed: { Args: { _user: string }; Returns: boolean }
       onboarding_log: {
         Args: { _action: string; _detail: string; _user: string }
         Returns: undefined
@@ -1325,6 +1362,10 @@ export type Database = {
       onboarding_try_grant: { Args: { _user: string }; Returns: undefined }
       request_student_mailbox: {
         Args: { _domain: string; _local_part: string }
+        Returns: string
+      }
+      reserve_student_mailbox: {
+        Args: { _domain: string; _local_part: string; _user: string }
         Returns: string
       }
       subscription_tier_for: {
