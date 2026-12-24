@@ -59,6 +59,8 @@ export function onboardingSteps(s: {
   documentsSigned: number;
   paid: boolean;
   confirmingPayment: boolean;
+  /** Set when the contribution is a staff-approved scholarship or a payment held for review. */
+  contribution?: 'unpaid' | 'paid' | 'scholarship' | 'review';
   mailboxStatus: string;
   accessGranted: boolean;
 }): OnboardingStep[] {
@@ -79,7 +81,7 @@ export function onboardingSteps(s: {
   return [
     { label: 'Account and email confirmed', status: s.emailConfirmed ? 'Confirmed' : 'Email not confirmed', done: s.emailConfirmed },
     { label: 'Documents signed', status: docsStatus, done: docsDone },
-    { label: 'Contribution paid (£149, Paddle)', status: s.paid ? 'Paid' : s.confirmingPayment ? 'Confirming your payment…' : 'Not paid yet', done: s.paid, busy: s.confirmingPayment && !s.paid },
+    { label: 'Contribution paid (£149, Paddle)', status: s.contribution === 'scholarship' ? 'Scholarship approved' : s.paid ? 'Paid' : s.contribution === 'review' ? 'Payment received, under review' : s.confirmingPayment ? 'Confirming your payment…' : docsDone ? 'Not paid yet' : 'After the documents are signed', done: s.paid, busy: s.confirmingPayment && !s.paid },
     { label: 'Mailbox active', status: mailboxStatus[s.mailboxStatus] ?? s.mailboxStatus, done: s.mailboxStatus === 'Active' },
     { label: 'Course and vault access granted', status: s.accessGranted ? 'Granted' : 'Locked until the steps above are complete', done: s.accessGranted },
   ];

@@ -1,12 +1,8 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Sparkles, Lock, ArrowRight, CheckCircle, ShoppingBag } from 'lucide-react';
-import { useAuth } from '@/hooks/useAuth';
-import { usePaddleCheckout } from '@/hooks/usePaddleCheckout';
-import { COURSE_PRICE_ID, COURSE_PRICE_LABEL } from '@/lib/catalog';
-import AuthModal from '@/components/AuthModal';
+import { COURSE_PRICE_LABEL } from '@/lib/catalog';
 
 interface UpgradeCTAProps {
   courseTitle?: string;
@@ -21,30 +17,9 @@ const benefits = [
   'Guided support from the mentorship team',
 ];
 
-const UpgradeCTA = ({ courseTitle, courseSlug, courseId, isAuthenticated }: UpgradeCTAProps) => {
-  const { user } = useAuth();
-  const { openCheckout, loading } = usePaddleCheckout();
-  const [authOpen, setAuthOpen] = useState(false);
-
-  const handleBuy = () => {
-    if (!user) {
-      setAuthOpen(true);
-      return;
-    }
-    openCheckout({
-      priceId: COURSE_PRICE_ID,
-      customerEmail: user.email,
-      customData: {
-        userId: user.id,
-        ...(courseId ? { courseId } : {}),
-      },
-      successUrl: `${window.location.origin}/checkout/success?type=course${courseId ? `&courseId=${courseId}` : ''}`,
-    });
-  };
-
+const UpgradeCTA = ({ courseTitle, courseSlug, isAuthenticated }: UpgradeCTAProps) => {
   return (
     <Card className="border-primary/40 bg-primary/5 shadow-soft">
-      <AuthModal open={authOpen} onOpenChange={setAuthOpen} defaultMode="signup" />
       <CardContent className="p-6 sm:p-8">
         <div className="flex items-center gap-2 text-primary mb-3">
           <CheckCircle className="h-5 w-5" />
@@ -57,7 +32,7 @@ const UpgradeCTA = ({ courseTitle, courseSlug, courseId, isAuthenticated }: Upgr
           Ready to continue{courseTitle ? `: ${courseTitle}` : ''}?
         </h2>
         <p className="text-muted-foreground mb-5 max-w-xl">
-          You have reached the end of this free preview. Purchase the full course to
+          You have reached the end of this free preview. Enrol in the full course to
           unlock the remaining lessons and keep building momentum.
         </p>
 
@@ -71,13 +46,11 @@ const UpgradeCTA = ({ courseTitle, courseSlug, courseId, isAuthenticated }: Upgr
         </ul>
 
         <div className="flex flex-col sm:flex-row gap-3">
-          <Button onClick={handleBuy} disabled={loading} className="bg-gradient-primary hover:opacity-90">
-            <ShoppingBag className="h-4 w-4 mr-2" />
-            {isAuthenticated
-              ? loading
-                ? 'Opening checkout...'
-                : `Buy full course · ${COURSE_PRICE_LABEL} one-time`
-              : 'Sign in & buy full course'}
+          <Button asChild className="bg-gradient-primary hover:opacity-90">
+            <Link to="/onboarding">
+              <ShoppingBag className="h-4 w-4 mr-2" />
+              {isAuthenticated ? `Enrol in the full course · ${COURSE_PRICE_LABEL} one-time` : 'Sign up & enrol in the full course'}
+            </Link>
           </Button>
           {courseSlug && (
             <Button asChild variant="outline" className="border-border">

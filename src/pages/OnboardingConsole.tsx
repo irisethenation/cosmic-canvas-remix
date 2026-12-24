@@ -4,7 +4,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useAgreements } from '@/hooks/useAgreements';
 import { usePaddleCheckout } from '@/hooks/usePaddleCheckout';
-import { COURSE_PRICE_ID, COURSE_PRICE_LABEL, hasCoursePurchase } from '@/lib/catalog';
+import { COURSE_PRICE_ID, COURSE_PRICE_LABEL } from '@/lib/catalog';
+import { contributionState, paymentReadiness, type Readiness } from '../../supabase/functions/_shared/onboarding-rules';
 import { getPaddleEnvironment } from '@/lib/paddle';
 import { IRISE_HOME_URL, isFullyOnboarded, onboardingSteps } from '@/lib/onboarding';
 import { functionErrorMessage } from '@/lib/mailboxService';
@@ -29,13 +30,14 @@ const errText = (e: unknown) => (e as { message?: string })?.message ?? 'Somethi
 
 export default function OnboardingConsole() {
   const { user } = useAuth();
-  const { hasAcceptedAll } = useAgreements();
+  const { hasAcceptedAll, agreements, userAgreements } = useAgreements();
   const { toast } = useToast();
   const { openCheckout, loading: checkoutLoading } = usePaddleCheckout();
   const [params, setParams] = useSearchParams();
   const emailConfirmed = !!user?.email_confirmed_at;
   const [rec, setRec] = useState<Rec | null>(null);
-  const [paid, setPaid] = useState(false);
+  const [contribution, setContribution] = useState<ReturnType<typeof contributionState>>('unpaid');
+  const [acks, setAcks] = useState<{ document_id: string; document_version: number }[]>([]);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [signed, setSigned] = useState<Set<string>>(new Set());
   const [settings, setSettings] = useState<Record<string, string | null>>({});
@@ -56,14 +58,15 @@ export default function OnboardingConsole() {
     if (error) { toast({ title: 'Could not load onboarding', description: error.message, variant: 'destructive' }); return; }
     const record = r as unknown as Rec;
     if (!seededImmediate.current) { seededImmediate.current = true; if (record.immediate_access_requested) setImmediate(true); }
-    const [isPaid, d, a, s] = await Promise.all([
-      hasCoursePurchase(user.id, COURSE_ID),
+    const [purchase, d, a, s] = await Promise.all([
+      supabase.from('course_purchases').select('status, price_id').eq('user_id', user.id).eq('course_id', COURSE_ID).eq('environment', getPaddleEnvironment()).maybeSingle(),
       supabase.from('onboarding_documents').select('*').order('key'),
       supabase.from('onboarding_acknowledgments').select('document_id, document_version').eq('user_id', user.id),
       supabase.rpc('get_onboarding_links'),
     ]);
     setRec(record);
-    setPaid(isPaid);
+    setContribution(contributionState(purchase.data));
+    setAcks(a.data ?? []);
     const docList = (d.data ?? []) as Doc[];
     setDocs(docList);
     const ok = new Set<string>();
@@ -81,9 +84,12 @@ export default function OnboardingConsole() {
     return () => window.removeEventListener('focus', onFocus);
   }, [load]);
 
+  const paid = contribution === 'paid' || contribution === 'scholarship';
+  const underReview = contribution === 'review';
+
   // After checkout the return address proves nothing: wait for the payment record itself.
   const returnedFromCheckout = params.get('checkout') === 'return';
-  const confirming = returnedFromCheckout && !paid && polls < MAX_POLLS;
+  const confirming = returnedFromCheckout && !paid && !underReview && polls < MAX_POLLS;
   useEffect(() => {
     if (!confirming) return;
     const t = setTimeout(async () => { await load(); setPolls(n => n + 1); }, POLL_MS);
@@ -100,6 +106,12 @@ export default function OnboardingConsole() {
   const docsSigned = docs.length > 0 && docs.every(d => !d.is_placeholder && signed.has(d.id));
   const mailboxActive = rec.mailbox_status === 'Active';
   const accessGranted = rec.access_status === 'Granted';
+  // Documents come before payment. The server applies the same rule.
+  const readiness: Readiness = paymentReadiness({
+    agreements, accepted: userAgreements,
+    documents: docs, acknowledgments: acks,
+  });
+  const payBlocked = !hasAcceptedAll ? 'Accept the site agreements before paying.' : readiness.ready ? null : readiness.reason;
   const complete = isFullyOnboarded({ paid, mailboxActive, documentsSigned: docsSigned, accessGranted });
 
   const validate = async () => {
@@ -155,6 +167,7 @@ export default function OnboardingConsole() {
     documentsSigned: signable.filter(d => signed.has(d.id)).length,
     paid,
     confirmingPayment: confirming,
+    contribution,
     mailboxStatus: rec.mailbox_status,
     accessGranted,
   });
@@ -230,7 +243,7 @@ export default function OnboardingConsole() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5" />Contribution <Badge variant={paid ? 'default' : 'secondary'}>{paid ? 'Paid' : confirming ? 'Confirming' : 'Unpaid'}</Badge></CardTitle>
+          <CardHeader><CardTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5" />Contribution <Badge variant={paid ? 'default' : 'secondary'}>{contribution === 'scholarship' ? 'Scholarship' : paid ? 'Paid' : underReview ? 'Under review' : confirming ? 'Confirming' : 'Unpaid'}</Badge></CardTitle>
             <CardDescription>Agnotology & Epistemic Sovereignty Programme — {COURSE_PRICE_LABEL} one-time, paid securely through Paddle.</CardDescription></CardHeader>
           {!paid && confirming && (
             <CardContent>
@@ -238,7 +251,13 @@ export default function OnboardingConsole() {
               <p className="text-sm text-muted-foreground mt-1">This page updates by itself as soon as the payment is confirmed. Please don't pay again.</p>
             </CardContent>
           )}
-          {!paid && !confirming && (
+          {contribution === 'scholarship' && (
+            <CardContent><p className="text-sm">Your place is covered by an approved scholarship, so there is nothing to pay. The other steps still apply.</p></CardContent>
+          )}
+          {underReview && (
+            <CardContent><p className="text-sm" role="status">Your payment has been received and is being reviewed by our team. Please don't pay again; this page updates once it is accepted.</p></CardContent>
+          )}
+          {!paid && !underReview && !confirming && (
             <CardContent className="space-y-4">
               {returnedFromCheckout && <p className="text-sm text-muted-foreground" role="status">We have not received confirmation of a payment yet. If you completed the payment, refresh this page in a minute. You will not be charged twice.</p>}
               <div className="flex flex-col sm:flex-row gap-2">
@@ -250,7 +269,8 @@ export default function OnboardingConsole() {
                 <Checkbox className="mt-0.5" checked={immediate} onCheckedChange={v => setImmediate(!!v)} />
                 <span>I want immediate access once my payment is confirmed.<span className="block text-xs text-muted-foreground">Your choice is recorded only when you continue to payment.</span></span>
               </label>
-              <Button onClick={pay} disabled={opening || checkoutLoading}>{opening || checkoutLoading ? 'Opening checkout…' : 'Pay and enroll'}</Button>
+              <Button onClick={pay} disabled={!!payBlocked || opening || checkoutLoading}>{opening || checkoutLoading ? 'Opening checkout…' : 'Pay and enroll'}</Button>
+              {payBlocked && <p className="text-sm text-muted-foreground" role="note">{payBlocked}</p>}
             </CardContent>
           )}
         </Card>

@@ -37,7 +37,8 @@ Deno.serve(async (req) => {
       .from('course_purchases')
       .select('id, transaction_id')
       .eq('environment', env)
-      .eq('status', 'paid');
+      .eq('status', 'paid')
+      .neq('price_id', 'scholarship'); // scholarships have no provider transaction
 
     if (error) {
       console.error('reconcile query failed', error);

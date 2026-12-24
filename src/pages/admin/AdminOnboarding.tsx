@@ -14,7 +14,7 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { checkMailboxServiceHealth, getMailboxServiceStatus, provisionMailbox, type MailboxServiceStatus } from '@/lib/mailboxService';
 
-type Row = { id: string; email: string | null; application_status: string; mailbox_status: string; mailbox_address: string | null; mailbox_error: string | null; access_status: string; discount_code: string | null; staff_notes: string | null; paid: boolean; signed_count: number; updated_at: string };
+type Row = { id: string; email: string | null; application_status: string; mailbox_status: string; mailbox_address: string | null; mailbox_error: string | null; access_status: string; discount_code: string | null; staff_notes: string | null; paid: boolean; scholarship: boolean; payment_review: boolean; signed_count: number; updated_at: string };
 type Doc = { id: string; key: string; title: string; version: number; content: string; is_placeholder: boolean };
 type Code = { id: string; code: string; percent: number; expires_at: string | null; max_redemptions: number | null; redemptions: number; active: boolean };
 type Audit = { id: string; action: string; detail: string | null; created_at: string; user_id: string | null };
@@ -38,6 +38,8 @@ export default function AdminOnboarding() {
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [retryFor, setRetryFor] = useState<Row | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [scholarFor, setScholarFor] = useState<Row | null>(null);
+  const [scholarReason, setScholarReason] = useState('');
   const mailConnected = mailService ? mailService.configured : null;
   const [newCode, setNewCode] = useState({ code: '', percent: '10', expires_at: '', max_redemptions: '' });
 
@@ -95,6 +97,24 @@ export default function AdminOnboarding() {
     load();
   };
 
+  const approveScholarship = async () => {
+    if (!scholarFor) return;
+    const { error } = await supabase.rpc('admin_approve_scholarship', { _record_id: scholarFor.id, _reason: scholarReason });
+    if (error) return toast({ title: 'Scholarship not approved', description: error.message, variant: 'destructive' });
+    toast({ title: 'Scholarship approved', description: 'Nothing to pay. Documents and mailbox are still required before access is granted.' });
+    // If the other steps were already complete, access is granted now: let the server send that email once.
+    supabase.functions.invoke('onboarding-notify', { body: { record_id: scholarFor.id } }).catch(() => undefined);
+    setScholarFor(null); setScholarReason('');
+    load();
+  };
+
+  const withdrawScholarship = async (row: Row) => {
+    const { error } = await supabase.rpc('admin_withdraw_scholarship', { _record_id: row.id });
+    if (error) return toast({ title: 'Scholarship not withdrawn', description: error.message, variant: 'destructive' });
+    toast({ title: 'Scholarship withdrawn' });
+    load();
+  };
+
   const saveDoc = async (doc: Doc) => {
     const { error } = await supabase.from('onboarding_documents').update({ title: doc.title, content: doc.content, is_placeholder: doc.is_placeholder }).eq('id', doc.id);
     if (error) return toast({ title: 'Not saved', description: error.message, variant: 'destructive' });
@@ -120,7 +140,7 @@ export default function AdminOnboarding() {
   };
 
   const emailFor = (uid: string | null) => rows.find(r => (r as unknown as { user_id: string }).user_id === uid)?.email ?? '—';
-  const followUps = rows.filter(r => r.application_status === 'Needs review' || r.mailbox_status === 'Requested' || r.mailbox_status === 'Failed' || (r.paid && r.access_status === 'Locked'));
+  const followUps = rows.filter(r => r.application_status === 'Needs review' || r.mailbox_status === 'Requested' || r.mailbox_status === 'Failed' || r.payment_review || (r.paid && r.access_status === 'Locked'));
 
   const StatusSelect = ({ row, field }: { row: Row; field: keyof typeof OPTIONS }) => (
     <Select value={row[field as keyof Row] as string} onValueChange={v => update(row.id, field, v)}>
@@ -134,7 +154,7 @@ export default function AdminOnboarding() {
       <div className="space-y-6">
         <div>
           <h1 className="text-3xl font-bold">Student onboarding</h1>
-          <p className="text-muted-foreground">Payment → mailbox → NDA & policies → access. Access is granted automatically once all three are complete; changing access by hand here always takes priority.</p>
+          <p className="text-muted-foreground">NDA & policies → payment (or approved scholarship) → mailbox → access. Access is granted automatically once all three are complete; changing access by hand here always takes priority.</p>
         </div>
         <Tabs defaultValue="records">
           <TabsList>
@@ -155,7 +175,12 @@ export default function AdminOnboarding() {
                     {(tab === 'records' ? rows : followUps).map(r => (
                       <TableRow key={r.id}>
                         <TableCell><div className="font-medium">{r.email}</div>{r.discount_code && <div className="text-xs text-muted-foreground">Code {r.discount_code}</div>}</TableCell>
-                        <TableCell><Badge variant={r.paid ? 'default' : 'secondary'}>{r.paid ? 'Paid' : 'Unpaid'}</Badge></TableCell>
+                        <TableCell className="space-y-1">
+                          <Badge variant={r.payment_review ? 'destructive' : r.paid ? 'default' : 'secondary'}>{r.scholarship ? 'Scholarship' : r.paid ? 'Paid' : r.payment_review ? 'Payment held' : 'Unpaid'}</Badge>
+                          {r.payment_review && <div className="text-xs text-muted-foreground max-w-44">Paid out of order. Set the application to Approved to accept it.</div>}
+                          {!r.paid && !r.payment_review && <div><Button size="sm" variant="outline" className="h-7" onClick={() => { setScholarFor(r); setScholarReason(''); }}>Approve scholarship</Button></div>}
+                          {r.scholarship && <div><Button size="sm" variant="ghost" className="h-7" onClick={() => withdrawScholarship(r)}>Withdraw</Button></div>}
+                        </TableCell>
                         <TableCell><StatusSelect row={r} field="application_status" /></TableCell>
                         <TableCell className="space-y-1"><div className="text-xs">{r.mailbox_address ?? '—'}</div><StatusSelect row={r} field="mailbox_status" />{r.mailbox_error && <div className="text-xs text-destructive max-w-56">{r.mailbox_error}</div>}{r.mailbox_address && ['Requested', 'Failed', 'Provisioning'].includes(r.mailbox_status) && <Button size="sm" variant="outline" className="h-7" onClick={() => setRetryFor(r)}>Retry provisioning</Button>}</TableCell>
                         <TableCell>{r.signed_count}/{docs.length}</TableCell>
@@ -260,6 +285,15 @@ export default function AdminOnboarding() {
           <DialogHeader><DialogTitle>Retry provisioning — {retryFor?.mailbox_address}</DialogTitle>
             <DialogDescription>This asks the mail service to create the mailbox. No password is created or sent: the student is asked to set the mailbox password on their onboarding page, and the mailbox becomes Active only after that. If the mailbox was already created for this student, nothing is duplicated.</DialogDescription></DialogHeader>
           <Button disabled={retrying} onClick={retryProvisioning}>{retrying ? 'Working…' : 'Retry provisioning'}</Button>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!scholarFor} onOpenChange={o => !o && setScholarFor(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Approve scholarship — {scholarFor?.email}</DialogTitle>
+            <DialogDescription>This records a zero-cost place in place of the contribution, in the mode you are working in now (test or live). The student must still have a confirmed email, sign the NDA and student policies and have an active mailbox before access is granted. The approval and your reason are written to the audit log.</DialogDescription></DialogHeader>
+          <Input placeholder="Reason (for the audit log)" aria-label="Reason for the scholarship" value={scholarReason} onChange={e => setScholarReason(e.target.value)} />
+          <Button disabled={scholarReason.trim().length < 3} onClick={approveScholarship}>Approve scholarship</Button>
         </DialogContent>
       </Dialog>
 

@@ -169,15 +169,19 @@ const LessonPlayer = () => {
 
         // Verified purchase in this environment (for upgrade-prompt logic)
         if (user && courseData) {
-          const { data: purchase } = await supabase
-            .from('course_purchases')
-            .select('id')
-            .eq('user_id', user.id)
-            .eq('course_id', courseData.id)
-            .eq('environment', getPaddleEnvironment())
-            .eq('status', 'paid')
-            .maybeSingle();
-          setPurchased(!!purchase);
+          const [{ data: purchase }, { data: onboarding }] = await Promise.all([
+            supabase
+              .from('course_purchases')
+              .select('id')
+              .eq('user_id', user.id)
+              .eq('course_id', courseData.id)
+              .eq('environment', getPaddleEnvironment())
+              .eq('status', 'paid')
+              .maybeSingle(),
+            supabase.from('onboarding_records').select('access_status').eq('user_id', user.id).maybeSingle(),
+          ]);
+          // A purchase opens the lessons only once onboarding access is granted.
+          setPurchased(!!purchase && onboarding?.access_status === 'Granted');
         }
       }
 
@@ -289,7 +293,7 @@ const LessonPlayer = () => {
         </h1>
         <p className="text-muted-foreground mb-6 max-w-md">
           {user
-            ? 'This lesson is unavailable or not included in your current plan.'
+            ? 'This lesson is unavailable, not included in your current plan, or waiting for you to finish your onboarding steps.'
             : 'Free preview lessons are open to everyone. Sign in to unlock the full programme.'}
         </p>
         <Link to={user ? '/dashboard' : '/'}>

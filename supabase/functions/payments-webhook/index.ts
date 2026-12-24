@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { verifyWebhook, EventName, type PaddleEnv } from '../_shared/paddle.ts';
 import { notifyAccessIfGranted, sendOnboardingEmail } from '../_shared/onboarding-email.ts';
+import { loadPaymentReadiness, purchaseStatusFor, transactionHadDiscount } from '../_shared/onboarding-rules.ts';
 
 // Human-readable price/product IDs -> business effects.
 const TIER_PRICE_TO_TIER: Record<string, number> = {
@@ -210,6 +211,19 @@ async function handleTransactionCompleted(data: any, env: PaddleEnv) {
       return;
     }
 
+    // The buyer must be a real account. A payment that arrives before the
+    // email is confirmed or the documents are signed is held for staff
+    // instead of counting as paid.
+    const { data: buyer, error: buyerError } = await supabase.auth.admin.getUserById(userId);
+    if (buyerError || !buyer?.user) {
+      console.warn('Course purchase for unknown user, rejecting', { id });
+      return;
+    }
+    const verdict = purchaseStatusFor({
+      emailConfirmed: !!buyer.user.email_confirmed_at,
+      readiness: await loadPaymentReadiness(supabase, userId),
+    });
+
     // Idempotent on retry: one row per user + course + environment.
     const { data: inserted, error } = await supabase.from('course_purchases').upsert(
       {
@@ -218,14 +232,26 @@ async function handleTransactionCompleted(data: any, env: PaddleEnv) {
         transaction_id: id,
         price_id: priceId,
         environment: env,
-        status: 'paid',
+        status: verdict.status,
       },
       { onConflict: 'user_id,course_id,environment', ignoreDuplicates: true }
     ).select('id');
     if (error) throw new Error(`course_purchases insert failed: ${error.message}`);
 
-    // Onboarding emails, once per verified payment. These never fail the webhook.
+    if (inserted?.length && verdict.status === 'needs_review') {
+      const { error: recError } = await supabase.from('onboarding_records')
+        .upsert({ user_id: userId, application_status: 'Needs review', updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+      if (recError) throw new Error(`onboarding review flag failed: ${recError.message}`);
+      await supabase.from('onboarding_audit').insert({ user_id: userId, actor_id: null, action: 'Payment needs review', detail: `${env}: ${verdict.reason}` });
+      return;
+    }
+
+    // Once per verified payment. These never fail the webhook.
     if (inserted?.length) {
+      if (transactionHadDiscount(data)) {
+        const { error: countError } = await supabase.rpc('onboarding_count_discount_use', { _user: userId });
+        if (countError) console.error('Discount use could not be counted', countError.code);
+      }
       await sendOnboardingEmail(supabase, { userId, kind: 'payment_received', eventRef: id });
       await notifyAccessIfGranted(supabase, userId);
     }

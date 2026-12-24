@@ -1272,6 +1272,10 @@ export type Database = {
         Args: { _document_id: string; _signer_name: string }
         Returns: undefined
       }
+      admin_approve_scholarship: {
+        Args: { _reason: string; _record_id: string }
+        Returns: undefined
+      }
       admin_list_onboarding: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1284,6 +1288,8 @@ export type Database = {
           mailbox_error: string
           mailbox_status: string
           paid: boolean
+          payment_review: boolean
+          scholarship: boolean
           signed_count: number
           staff_notes: string
           updated_at: string
@@ -1292,6 +1298,10 @@ export type Database = {
       }
       admin_update_onboarding: {
         Args: { _field: string; _record_id: string; _value: string }
+        Returns: undefined
+      }
+      admin_withdraw_scholarship: {
+        Args: { _record_id: string }
         Returns: undefined
       }
       check_my_admin_status: {
@@ -1354,6 +1364,14 @@ export type Database = {
       hash_ip_address: { Args: { ip: string }; Returns: string }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
       is_reserved_mailbox_name: { Args: { _local: string }; Returns: boolean }
+      my_onboarding_granted: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      onboarding_count_discount_use: {
+        Args: { _user: string }
+        Returns: string
+      }
       onboarding_email_confirmed: { Args: { _user: string }; Returns: boolean }
       onboarding_log: {
         Args: { _action: string; _detail: string; _user: string }

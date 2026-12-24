@@ -3,9 +3,10 @@ import { z } from 'npm:zod@3';
 import { getAuthenticatedUser, getServiceClient } from '../_shared/auth.ts';
 import { gatewayFetch } from '../_shared/paddle.ts';
 import { onboardingGate, hasPaidPurchaseIn } from '../_shared/mailbox-provisioning.ts';
+import { loadPaymentReadiness } from '../_shared/onboarding-rules.ts';
 
 // Gate in front of the onboarding checkout. The student's email must be
-// confirmed before the page is handed what it needs to open the payment
+// confirmed, the site agreements accepted and every document signed before the page is handed what it needs to open the payment
 // window. It also records the immediate-access choice at the moment the
 // student submits, and only passes on a discount code that is still valid.
 
@@ -39,6 +40,14 @@ Deno.serve(async (req) => {
 
     const { data: purchases } = await db.from('course_purchases').select('status, environment').eq('user_id', user.id).eq('course_id', COURSE_ID).eq('environment', environment);
     if (hasPaidPurchaseIn(purchases, environment)) return json({ alreadyPaid: true });
+    if ((purchases ?? []).some(p => p.status === 'needs_review')) {
+      return json({ error: 'Your payment has been received and is being reviewed by our team. Please do not pay again.', code: 'payment_under_review' }, 409);
+    }
+
+    // Documents come before payment: site agreements accepted and every
+    // document signed at its current version.
+    const readiness = await loadPaymentReadiness(db, user.id);
+    if (!readiness.ready) return json({ error: readiness.reason, code: readiness.code }, 403);
 
     // Only a code that is still valid is passed to the payment window.
     let discountCode: string | null = null;

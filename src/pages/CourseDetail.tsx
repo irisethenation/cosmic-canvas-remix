@@ -19,10 +19,9 @@ import {
   User,
   LogOut
 } from 'lucide-react';
-import { usePaddleCheckout } from '@/hooks/usePaddleCheckout';
 import { useSubscription } from '@/hooks/useSubscription';
 import { getPaddleEnvironment } from '@/lib/paddle';
-import { COURSE_PRICE_ID, COURSE_PRICE_LABEL } from '@/lib/catalog';
+import { COURSE_PRICE_LABEL } from '@/lib/catalog';
 import AuthModal from '@/components/AuthModal';
 
 interface Module {
@@ -80,13 +79,13 @@ const formatDuration = (seconds: number | null): string => {
 const CourseDetail = () => {
   const { slug } = useParams<{ slug: string }>();
   const { user, signOut } = useAuth();
-  const { openCheckout, loading: checkoutLoading } = usePaddleCheckout();
   const { tier: subscriptionTier } = useSubscription();
   const [course, setCourse] = useState<Course | null>(null);
   const [modules, setModules] = useState<Module[]>([]);
   const [progress, setProgress] = useState<Record<string, LessonProgress>>({});
   const [loading, setLoading] = useState(true);
   const [purchased, setPurchased] = useState(false);
+  const [enrolled, setEnrolled] = useState(false);
   const [userTier, setUserTier] = useState(0);
   const [authOpen, setAuthOpen] = useState(false);
 
@@ -141,7 +140,7 @@ const CourseDetail = () => {
       // Fetch access info: verified one-time purchase in this environment,
       // plus any admin-granted manual tier (subscriptions come from useSubscription).
       if (user) {
-        const [purchaseResult, profileResult] = await Promise.all([
+        const [purchaseResult, profileResult, onboardingResult] = await Promise.all([
           supabase
             .from('course_purchases')
             .select('id')
@@ -155,8 +154,15 @@ const CourseDetail = () => {
             .select('user_tier')
             .eq('user_id', user.id)
             .maybeSingle(),
+          supabase
+            .from('onboarding_records')
+            .select('access_status')
+            .eq('user_id', user.id)
+            .maybeSingle(),
         ]);
-        setPurchased(!!purchaseResult.data);
+        // A purchase opens the lessons only once onboarding access is granted.
+        setPurchased(!!purchaseResult.data && onboardingResult.data?.access_status === 'Granted');
+        setEnrolled(!!purchaseResult.data);
         setUserTier(profileResult.data?.user_tier ?? 0);
       } else {
         setPurchased(false);
@@ -205,20 +211,6 @@ const CourseDetail = () => {
   const hasAccess =
     purchased ||
     ((course?.tier_required ?? 0) > 0 && effectiveTier >= (course?.tier_required ?? 0));
-
-  const handleBuy = () => {
-    if (!user) {
-      setAuthOpen(true);
-      return;
-    }
-    if (!course) return;
-    openCheckout({
-      priceId: COURSE_PRICE_ID,
-      customerEmail: user.email,
-      customData: { userId: user.id, courseId: course.id },
-      successUrl: `${window.location.origin}/checkout/success?type=course&courseId=${course.id}`,
-    });
-  };
 
   if (loading) {
     return (
@@ -320,23 +312,19 @@ const CourseDetail = () => {
                   <CardContent className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                     <div>
                       <p className="font-semibold text-foreground">
-                        Unlock the full course · {COURSE_PRICE_LABEL}
+                        {enrolled ? 'Finish your onboarding to open the lessons' : `Unlock the full course · ${COURSE_PRICE_LABEL}`}
                       </p>
                       <p className="text-sm text-muted-foreground">
-                        One-time purchase, lifetime access. Free lessons stay open to everyone.
+                        {enrolled
+                          ? 'Your contribution is recorded. The remaining lessons open once your documents are signed and your mailbox is active.'
+                          : 'One-time contribution. Enrolment takes you through your documents, payment and student mailbox. Free lessons stay open to everyone.'}
                       </p>
                     </div>
-                    <Button
-                      onClick={handleBuy}
-                      disabled={checkoutLoading}
-                      className="bg-gradient-primary hover:opacity-90 shrink-0"
-                    >
-                      <ShoppingBag className="h-4 w-4 mr-2" />
-                      {user
-                        ? checkoutLoading
-                          ? 'Opening checkout...'
-                          : `Buy now · ${COURSE_PRICE_LABEL}`
-                        : 'Sign in to buy'}
+                    <Button asChild className="bg-gradient-primary hover:opacity-90 shrink-0">
+                      <Link to="/onboarding">
+                        <ShoppingBag className="h-4 w-4 mr-2" />
+                        {enrolled ? 'Continue onboarding' : `Enrol · ${COURSE_PRICE_LABEL}`}
+                      </Link>
                     </Button>
                   </CardContent>
                 </Card>
