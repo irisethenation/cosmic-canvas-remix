@@ -34,7 +34,7 @@
 - [ ] Staff walkthrough of Admin → Onboarding scholarship approve/withdraw (not checked in a browser: no staff test account)
 - [ ] Automatic mailbox creation is inert until Patrick adds secrets `BTO_PROV_URL`, `BTO_PROV_HMAC_SECRET`, `MAILBOX_SANDBOX_TEST_DOMAIN`, and `MAILBOX_SANDBOX_ALLOWED_DOMAINS`; untested against the real proxy
 - [ ] NDA and student policy approved wording (placeholders block signing and therefore automatic access)
-- [ ] Transactional emails (mailbox ready, access granted) — needs an email sending domain
+- [ ] Student emails (payment confirmation, mailbox ready, access granted) — Patrick requested a verified Beneficial Title Owner sender. Templates and event triggers exist; blocked on selecting/verifying a sender for this project in email setup. Dec 25 check: beneficialtitleowner.com is not listed as an email domain in the workspace, this project has none selected, and the Beneficiary Mailbox Guide snapshot contains no app-email sender configuration. After domain selection, set up sending, register all three templates, deploy affected functions, and verify without sending real emails unless approved.
 - [ ] Signed-in walkthrough of /onboarding and Admin → Onboarding (no test account created on the live backend)
 - [x] Versioned NDA/policy acknowledgments, audit log, staff notes, follow-up queue (wording placeholders until pasted)
 - [ ] Paid-call booking pages — blocked: four calendar links
