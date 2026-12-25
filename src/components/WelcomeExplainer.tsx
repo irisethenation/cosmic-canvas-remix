@@ -27,7 +27,7 @@ const MILESTONES = [
 
 const CHECKLIST = [
   'Find a quiet spot and silence your notifications',
-  'Sign in and open the first lesson of your track',
+  'Open the first lesson of your track (the free module needs no account)',
   'Start the 18-minute timer',
   'Write down one thing you learned',
   'Mark the lesson complete and choose tomorrow’s time',

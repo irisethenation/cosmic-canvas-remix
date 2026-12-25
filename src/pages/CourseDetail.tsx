@@ -224,8 +224,8 @@ const CourseDetail = () => {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center">
         <h1 className="text-2xl font-bold text-foreground mb-4">Course Not Found</h1>
-        <Link to="/dashboard">
-          <Button>Return to Dashboard</Button>
+        <Link to={user ? '/dashboard' : '/'}>
+          <Button>{user ? 'Return to Dashboard' : 'Back to Home'}</Button>
         </Link>
       </div>
     );
@@ -240,7 +240,7 @@ const CourseDetail = () => {
       <header className="sticky top-0 z-50 bg-background/80 backdrop-blur-md border-b border-border">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <Link to="/dashboard">
+            <Link to={user ? '/dashboard' : '/'}>
               <Button variant="ghost" size="sm">
                 <ArrowLeft className="h-4 w-4 mr-2" />
                 Back

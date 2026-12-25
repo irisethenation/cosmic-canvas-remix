@@ -24,6 +24,8 @@ import { useToast } from '@/hooks/use-toast';
 import { useSubscription } from '@/hooks/useSubscription';
 import { getPaddleEnvironment } from '@/lib/paddle';
 import UpgradeCTA from '@/components/UpgradeCTA';
+import LessonNotes from '@/components/LessonNotes';
+import { nextStep } from '@/lib/lessonNav';
 
 interface Lesson {
   id: string;
@@ -63,6 +65,7 @@ interface LessonProgress {
 interface SiblingLesson {
   id: string;
   title: string;
+  is_free?: boolean | null;
 }
 
 const contentTypeIcons: Record<string, React.ElementType> = {
@@ -151,7 +154,7 @@ const LessonPlayer = () => {
             .order('order_index', { ascending: true }),
           supabase
             .from('course_lesson_curriculum')
-            .select('id, module_id, title, order_index')
+            .select('id, module_id, title, order_index, is_free')
             .eq('course_id', moduleData.course_id)
             .order('order_index', { ascending: true }),
         ]);
@@ -277,6 +280,10 @@ const LessonPlayer = () => {
     purchased ||
     ((course?.tier_required ?? 0) > 0 && subscriptionTier >= (course?.tier_required ?? 0));
 
+  const hasMedia = !!(lesson?.video_url || lesson?.content_url);
+  const notes = lesson?.content_text || lesson?.content_md || '';
+  const next = nextStep(nextLesson, hasCourseAccess);
+
   if (loading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
@@ -368,6 +375,7 @@ const LessonPlayer = () => {
           {/* Main Content */}
           <div className="lg:col-span-2 space-y-6">
             {/* Video/Content Player */}
+            {hasMedia && (
             <Card className="border-border shadow-soft overflow-hidden">
               <div className="aspect-video bg-muted/50 relative">
                 {lesson.video_url || lesson.content_url ? (
@@ -423,24 +431,20 @@ const LessonPlayer = () => {
                       <ContentIcon className="h-16 w-16 text-primary/30" />
                     </div>
                   )
-                ) : (
-                  <div className="flex flex-col items-center justify-center h-full gap-4">
-                    <ContentIcon className="h-16 w-16 text-primary/30" />
-                    <p className="text-muted-foreground">Content coming soon</p>
-                  </div>
-                )}
+                ) : null}
               </div>
             </Card>
+            )}
 
             {/* Lesson Title & Info */}
             <Card className="border-border shadow-soft">
               <CardHeader>
                 <div className="flex items-center gap-2 mb-2">
                   <Badge variant="outline" className="border-border">
-                    <ContentIcon className="h-3 w-3 mr-1" />
-                    {lesson.content_type}
+                    {hasMedia ? <ContentIcon className="h-3 w-3 mr-1" /> : <BookOpen className="h-3 w-3 mr-1" />}
+                    {hasMedia ? lesson.content_type : 'Reading'}
                   </Badge>
-                  {lesson.duration_seconds && (
+                  {hasMedia && lesson.duration_seconds && (
                     <Badge variant="outline" className="border-border">
                       <Clock className="h-3 w-3 mr-1" />
                       {Math.floor(lesson.duration_seconds / 60)} min
@@ -456,11 +460,16 @@ const LessonPlayer = () => {
               </CardHeader>
               <CardContent>
                 {/* Lesson Text Content */}
-                {(lesson.content_text || lesson.content_md) && (
-                  <div className="prose prose-sm max-w-none text-foreground">
-                    <p className="whitespace-pre-wrap">{lesson.content_text || lesson.content_md}</p>
-                  </div>
+                {!hasMedia && lesson.content_type !== 'TEXT' && (
+                  <p className="text-sm text-muted-foreground mb-6">
+                    The {lesson.content_type === 'PDF' ? 'document' : 'recording'} for this lesson is being prepared. Your lesson notes are below.
+                  </p>
                 )}
+                {notes ? (
+                  <LessonNotes content={notes} lessonTitle={lesson.title} />
+                ) : !hasMedia ? (
+                  <p className="text-muted-foreground">This lesson is being prepared.</p>
+                ) : null}
 
                 {/* Mark as Complete Button */}
                 {user && !progress?.completed && (
@@ -515,10 +524,17 @@ const LessonPlayer = () => {
                 <div />
               )}
               
-              {nextLesson ? (
-                <Link to={`/lessons/${nextLesson.id}`}>
+              {next.kind === 'lesson' ? (
+                <Link to={`/lessons/${next.id}`}>
                   <Button className="bg-gradient-primary hover:opacity-90">
-                    <span className="hidden sm:inline">Next:</span> {nextLesson.title.slice(0, 20)}...
+                    <span className="hidden sm:inline">Next:</span> {next.title.slice(0, 20)}...
+                    <ArrowRight className="h-4 w-4 ml-2" />
+                  </Button>
+                </Link>
+              ) : next.kind === 'enrol' ? (
+                <Link to="/onboarding">
+                  <Button className="bg-gradient-primary hover:opacity-90">
+                    Enrol to continue
                     <ArrowRight className="h-4 w-4 ml-2" />
                   </Button>
                 </Link>
