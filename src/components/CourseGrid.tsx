@@ -294,7 +294,7 @@ const CourseGrid = () => {
                     </Link>
                   </Button>
                   <Button variant="outline" asChild>
-                    <Link to="/pricing">
+                    <Link to="/courses/agnotology-epistemic-sovereignty">
                       See Pricing
                     </Link>
                   </Button>

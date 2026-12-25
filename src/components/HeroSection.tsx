@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import AuthModal from "./AuthModal";
 import { useAuth } from "@/hooks/useAuth";
@@ -32,11 +33,12 @@ const HeroSection = () => {
               {user ? "Continue Journey" : "Start Your Journey"}
             </Button>
             <Button 
+              asChild
               variant="outline" 
               size="lg" 
               className="border-amber-500/50 text-amber-400 hover:bg-amber-500/10 hover:text-amber-300 text-lg px-8 py-6 h-auto backdrop-blur-sm"
             >
-              Learn More
+              <Link to="/programs">Learn More</Link>
             </Button>
           </div>
         </div>
