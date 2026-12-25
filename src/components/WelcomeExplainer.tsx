@@ -34,12 +34,12 @@ const CHECKLIST = [
 ];
 
 const TRACKS = [
-  { name: 'I’m brand new', step: 'Start with Module 0, the free preview. Watch the first lesson today, then keep going one 18-minute session a day.' },
-  { name: 'Language & documents', step: 'Watch the free Module 0 preview, then begin Module 1 (Introductory Framework) and continue through Modules 2 and 3.' },
-  { name: 'Money & finance', step: 'Watch the free Module 0 preview and Module 1, then begin Module 4 (Finance, Money & Currency Control).' },
-  { name: 'Consumer & contracts', step: 'Watch the free Module 0 preview and Module 1, then begin Module 6 (Consumer Law & Commerce), followed by Module 12 (Contract Law).' },
-  { name: 'Councils & utilities', step: 'Watch the free Module 0 preview and Module 1, then begin Module 8 (Councils & Local Government), followed by Module 9 (Utilities & Public Services).' },
-  { name: 'Home & mortgages', step: 'Watch the free Module 0 preview and Module 1, then begin Module 10 (Mortgages & Title Fraud).' },
+  { name: 'I’m brand new', step: 'Start with Module 0, the free preview. Open the first lesson today, then keep going one 18-minute session a day.' },
+  { name: 'Language & documents', step: 'Work through the free Module 0 preview, then begin Module 1 (Introductory Framework) and continue through Modules 2 and 3.' },
+  { name: 'Money & finance', step: 'Work through the free Module 0 preview and Module 1, then begin Module 4 (Finance, Money & Currency Control).' },
+  { name: 'Consumer & contracts', step: 'Work through the free Module 0 preview and Module 1, then begin Module 6 (Consumer Law & Commerce), followed by Module 12 (Contract Law).' },
+  { name: 'Councils & utilities', step: 'Work through the free Module 0 preview and Module 1, then begin Module 8 (Councils & Local Government), followed by Module 9 (Utilities & Public Services).' },
+  { name: 'Home & mortgages', step: 'Work through the free Module 0 preview and Module 1, then begin Module 10 (Mortgages & Title Fraud).' },
 ];
 
 const formatTime = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;

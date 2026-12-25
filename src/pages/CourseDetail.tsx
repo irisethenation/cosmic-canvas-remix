@@ -23,6 +23,7 @@ import { useSubscription } from '@/hooks/useSubscription';
 import { getPaddleEnvironment } from '@/lib/paddle';
 import { COURSE_PRICE_LABEL } from '@/lib/catalog';
 import AuthModal from '@/components/AuthModal';
+import { lessonFormatLabel } from '@/lib/lessonNav';
 
 interface Module {
   id: string;
@@ -88,6 +89,7 @@ const CourseDetail = () => {
   const [enrolled, setEnrolled] = useState(false);
   const [userTier, setUserTier] = useState(0);
   const [authOpen, setAuthOpen] = useState(false);
+  const [readingLessons, setReadingLessons] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     const fetchCourseData = async () => {
@@ -124,6 +126,14 @@ const CourseDetail = () => {
           .eq('is_published', true)
           .order('order_index', { ascending: true }),
       ]);
+
+      // Lessons this visitor can open, with whether a recording or document exists
+      // (locked lessons are not returned, so they keep their planned format).
+      const { data: openLessons } = await supabase
+        .from('lessons')
+        .select('id, video_url, content_url')
+        .in('module_id', (modulesData || []).map(m => m.id));
+      setReadingLessons(new Set((openLessons || []).filter(l => !l.video_url && !l.content_url).map(l => l.id)));
 
       if (modulesData) {
         const lessonsByModule: Record<string, Lesson[]> = {};
@@ -439,9 +449,9 @@ const CourseDetail = () => {
                                 <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1">
                                   <span className="flex items-center gap-1">
                                     <Play className="h-3 w-3" />
-                                    {lesson.content_type}
+                                    {lessonFormatLabel(lesson.content_type, !readingLessons.has(lesson.id))}
                                   </span>
-                                  {lesson.duration_seconds && (
+                                  {!readingLessons.has(lesson.id) && lesson.duration_seconds && (
                                     <span className="flex items-center gap-1">
                                       <Clock className="h-3 w-3" />
                                       {formatDuration(lesson.duration_seconds)}

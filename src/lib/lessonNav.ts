@@ -32,3 +32,11 @@ export function stripRepeatedTitle(markdown: string, lessonTitle: string): strin
   }
   return markdown;
 }
+
+/**
+ * How a lesson is labelled in lists: a lesson with no recording or document
+ * uploaded yet is a reading lesson, never advertised as a video.
+ */
+export function lessonFormatLabel(contentType: string, hasMedia: boolean): string {
+  return hasMedia ? contentType : 'Reading';
+}

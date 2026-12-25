@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BookOpen, Lock, Play, Star, Clock, FileText, Video, Headphones, ChevronRight } from "lucide-react";
+import { lessonFormatLabel } from '@/lib/lessonNav';
 
 interface Course {
   id: string;
@@ -32,6 +33,8 @@ interface Lesson {
   duration_seconds: number | null;
   is_free: boolean;
   order_index: number;
+  video_url?: string | null;
+  content_url?: string | null;
 }
 
 const CourseGrid = () => {
@@ -69,7 +72,9 @@ const CourseGrid = () => {
                 content_type,
                 duration_seconds,
                 is_free,
-                order_index
+                order_index,
+                video_url,
+                content_url
               )
             `)
             .eq('course_id', courseData.id)
@@ -183,7 +188,9 @@ const CourseGrid = () => {
               </CardHeader>
               <CardContent className="p-0">
                 <div className="divide-y divide-border">
-                  {previewModule.lessons.map((lesson, index) => (
+                  {previewModule.lessons.map((lesson, index) => {
+                    const hasMedia = !!(lesson.video_url || lesson.content_url);
+                    return (
                     <Link
                       key={lesson.id}
                       to={`/lessons/${lesson.id}`}
@@ -198,10 +205,10 @@ const CourseGrid = () => {
                         </p>
                         <div className="flex items-center gap-3 text-sm text-muted-foreground">
                           <span className="flex items-center gap-1">
-                            {getContentIcon(lesson.content_type)}
-                            {lesson.content_type}
+                            {hasMedia ? getContentIcon(lesson.content_type) : <BookOpen className="h-4 w-4" />}
+                            {lessonFormatLabel(lesson.content_type, hasMedia)}
                           </span>
-                          {lesson.duration_seconds && (
+                          {hasMedia && lesson.duration_seconds && (
                             <span className="flex items-center gap-1">
                               <Clock className="h-3 w-3" />
                               {formatDuration(lesson.duration_seconds)}
@@ -214,7 +221,8 @@ const CourseGrid = () => {
                       </Badge>
                       <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
                     </Link>
-                  ))}
+                    );
+                  })}
                 </div>
               </CardContent>
             </Card>

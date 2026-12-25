@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextStep, stripRepeatedTitle } from './lessonNav';
+import { lessonFormatLabel, nextStep, stripRepeatedTitle } from './lessonNav';
 
 describe('nextStep', () => {
   const paid = { id: 'l11', title: 'Lesson 1.1', is_free: false };
@@ -27,5 +27,14 @@ describe('stripRepeatedTitle', () => {
   it('keeps a first heading that says something else', () => {
     const md = '# Overview\n\nText';
     expect(stripRepeatedTitle(md, 'Lesson 0.1 — What Ignorance Is')).toBe(md);
+  });
+});
+
+describe('lessonFormatLabel', () => {
+  it('never advertises a video that has not been uploaded', () => {
+    expect(lessonFormatLabel('VIDEO', false)).toBe('Reading');
+  });
+  it('keeps the format once the recording exists', () => {
+    expect(lessonFormatLabel('VIDEO', true)).toBe('VIDEO');
   });
 });
